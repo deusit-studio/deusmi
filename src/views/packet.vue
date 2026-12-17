@@ -1,0 +1,458 @@
+<template>
+    <!-- 全局 user-select: none，调试页需开放文本选择 -->
+    <div class="p-6 space-y-4 pkt-selectable">
+        <div class="flex items-center justify-between">
+            <h1 class="text-xl font-semibold">{{ t('packet.title') }}</h1>
+            <NTag v-if="notLoggedIn" size="small" type="warning">{{ t('packet.loginFirst') }}</NTag>
+        </div>
+
+        <NTabs v-model:value="tab" type="line" animated>
+            <!-- ================= 接口调试 ================= -->
+            <NTabPane name="send" :tab="t('packet.tabSend')">
+                <NSpin :show="sending">
+                    <NCard size="small">
+                        <div class="space-y-3">
+                            <div class="flex items-center gap-2">
+                                <NSelect v-model:value="selectedGroup" :options="groupOptions" style="width: 180px" @update:value="onGroupChange" />
+                                <NSelect v-if="!isCustom" v-model:value="selectedPath" :options="endpointOptions" filterable @update:value="onEndpointChange" />
+                                <NInput v-else v-model:value="customPath" placeholder="/v2/home/xxx" />
+                            </div>
+                            <!-- 接口描述（端点 / 降级说明） -->
+                            <NAlert v-if="selectedEndpoint?.description || selectedEndpoint?.endpoint" :show-icon="false" type="info" :title="selectedEndpoint.endpoint ? `端点：${selectedEndpoint.endpoint}` : ''">
+                                <div class="whitespace-pre-line text-sm">{{ selectedEndpoint?.description }}</div>
+                            </NAlert>
+                            <!-- 参数表（选中接口的 data 参数说明） -->
+                            <NDataTable :columns="paramColumns" :data="selectedParams" size="small"/>
+                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.dataLabel') }}</div>
+                            <NInput v-model:value="dataText" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }" placeholder='{"home_id": 0}' />
+                            <div class="flex items-center gap-4">
+                                <NRadioGroup v-model:value="encMethod" size="small">
+                                    <NRadioButton value="aes">{{ t('packet.encAes') }}</NRadioButton>
+                                    <NRadioButton value="rc4">{{ t('packet.encRc4') }}</NRadioButton>
+                                </NRadioGroup>
+                                <NButton type="primary" :loading="sending" @click="sendRequest" size="small">{{ t('packet.send') }}</NButton>
+                            </div>
+                        </div>
+                    </NCard>
+
+                    <NCard v-if="resultText" size="small" class="mt-3">
+                        <template #header>
+                            <div class="flex items-center gap-2">
+                                <NTag :type="ok ? 'success' : 'error'" size="small">{{ ok ? t('packet.ok') : t('packet.fail') }}</NTag>
+                                <span class="text-xs text-gray-400">{{ elapsedMs != null ? t('packet.elapsed', { ms: elapsedMs }) : '' }}</span>
+                            </div>
+                        </template>
+                        <NCode :code="resultText" language="json" word-wrap />
+                    </NCard>
+                </NSpin>
+            </NTabPane>
+
+            <!-- ================= API 文档 ================= -->
+            <NTabPane name="docs" :tab="t('packet.tabDocs')">
+                <div class="flex gap-4 h-[calc(100vh-220px)]">
+                    <!-- 左侧：NMenu 模块 → 方法 -->
+                    <div class="w-56 shrink-0 overflow-auto border-r border-gray-200 dark:border-gray-700 pr-3">
+                        <NMenu :options="docMenuOptions" :value="activeFn?.name ?? ''" :expanded-keys="[]" :indent="18" @update:value="onDocMenuSelect" />
+                    </div>
+                    <!-- 右侧：方法详情 -->
+                    <div class="flex-1 overflow-auto" v-if="activeFn">
+                        <div class="space-y-4">
+                            <div class="flex items-center gap-2">
+                                <h3 class="text-lg font-semibold">{{ activeFn.title }}</h3>
+                                <NTag size="small" round>{{ activeFn.name }}</NTag>
+                            </div>
+                            <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.description }}</p>
+                            <div v-if="activeFn.endpoint">
+                                <span class="text-xs text-gray-400">端点</span>
+                                <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.endpoint }}</code>
+                            </div>
+                            <NDataTable v-if="activeFn.params?.length" :columns="docParamColumns" :data="activeFn.params" :bordered="false" size="small" />
+                            <div v-if="activeFn.returns">
+                                <span class="text-xs text-gray-400">Returns</span>
+                                <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.returns }}</code>
+                            </div>
+                            <!-- 返回字段详情（嵌套对象可展开下钻） -->
+                            <div v-if="activeFn.returnsFields.length" class="space-y-1">
+                                <div class="text-xs text-gray-400">返回字段（{{ activeFn.returnsType }}）</div>
+                                <NDataTable :columns="typeFieldColumns" :data="activeFieldTree" :bordered="false" :expanded-row-keys="expandedRowKeys" :expanded-row-render="typeExpandedRowRender" :row-props="typeRowProps" size="small" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </NTabPane>
+
+            <!-- ================= 抓包解密 ================= -->
+            <NTabPane name="decrypt" :tab="t('packet.tabDecrypt')">
+                <NCard size="small">
+                    <div class="space-y-3">
+                        <div>
+                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.requestLabel') }}</div>
+                            <NInput v-model:value="requestText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.requestPlaceholder')" />
+                        </div>
+                        <div>
+                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.responseLabel') }}</div>
+                            <NInput v-model:value="responseText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.responsePlaceholder')" />
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <div class="flex-1">
+                                <div class="mb-1 text-xs text-gray-400">{{ t('packet.ssecurityLabel') }}</div>
+                                <NInput v-model:value="capturedSsecurity" placeholder="ssecurity（登录后自动填充）" />
+                            </div>
+                            <NButton size="small" secondary @click="fillSsecurity">{{ t('packet.fillSsecurity') }}</NButton>
+                            <NButton type="primary" :loading="decrypting" @click="decryptCaptured">{{ t('packet.decrypt') }}</NButton>
+                        </div>
+                        <div v-if="detectedEnc" class="text-xs text-gray-400">
+                            {{ t('packet.detectedEnc') }}：<NTag size="tiny" :type="detectedEnc === 'aes' ? 'info' : 'default'">
+                                {{ detectedEnc.toUpperCase() }}</NTag>
+                        </div>
+                        手动抓包 /pass/serviceLogin?_json=true&appName=com.xiaomi.smarthome&sid=mijia&_locale=zh_CN 返回
+                        ssecurity
+                    </div>
+                </NCard>
+
+                <NCard v-if="requestEntries.length || requestDataText || responseDataText" size="small" class="mt-3">
+                    <template #header>{{ t('packet.decryptResult') }}</template>
+
+                    <div v-if="requestEntries.length" class="mb-4">
+                        <div class="mb-2 text-xs font-semibold text-gray-500">{{ t('packet.requestResult') }}</div>
+                        <div v-for="entry in requestEntries" :key="entry.key" class="mb-3">
+                            <div class="mb-1 text-xs font-semibold text-gray-500">{{ entry.key }}</div>
+                            <pre v-if="entry.key === 'data' && requestDataJson" class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">
+                    {{ JSON.stringify(requestDataJson, null, 2) }}</pre>
+                            <pre v-else class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">
+                    {{ entry.value }}</pre>
+                        </div>
+                    </div>
+
+                    <div v-if="responseDataText">
+                        <div class="mb-2 text-xs font-semibold text-gray-500">{{ t('packet.responseResult') }}</div>
+                        <pre class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ responseDataText }}
+            </pre>
+                    </div>
+                </NCard>
+            </NTabPane>
+        </NTabs>
+    </div>
+</template>
+<script setup lang="ts">
+import { ref, computed } from 'vue';
+import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NCode, NTag, NDataTable, NMenu, NAlert } from 'naive-ui';
+import { h } from 'vue';
+import { useI18n } from '../composables/useI18n';
+import { useAuthStore } from '../stores/modules/auth.ts';
+import { miotPost, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
+import { MIOT_DOCS } from 'virtual:miot-docs';
+import type { MiotDocEntry, MiotDocTypeField } from 'virtual:miot-docs';
+console.log(MIOT_DOCS)
+// ============================================================
+// API 文档：一级节点手动排序，按 MODULE_ORDER 数组顺序渲染
+// ============================================================
+const MODULE_ORDER = [
+    'homeroom', 'device', 'home', 'smh', 'scene',
+    'user', 'camera', 'share', 'product', 'group',
+    'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
+];
+
+/** 文档数据：按模块分组，按 MODULE_ORDER 排序 */
+const docModules = computed(() => {
+    const byModule = new Map<string, MiotDocEntry[]>();
+    for (const entry of MIOT_DOCS) {
+        const list = byModule.get(entry.module) ?? [];
+        list.push(entry);
+        byModule.set(entry.module, list);
+    }
+    const ordered = MODULE_ORDER
+        .filter(k => byModule.has(k))
+        .map(k => ({ key: k, functions: byModule.get(k)! }));
+    for (const [key, functions] of byModule) {
+        if (!MODULE_ORDER.includes(key)) ordered.push({ key, functions });
+    }
+    return ordered;
+});
+
+/** NMenu 选项：模块 → 方法（两级） */
+const docMenuOptions = computed(() =>
+    docModules.value.map(mod => ({
+        type: 'group',
+        label: mod.key,
+        key: `group-${mod.key}`,
+        children: mod.functions.map(fn => ({
+            label: fn.title,
+            key: fn.name,
+        })),
+    })),
+);
+
+/** 当前选中方法 */
+const activeFn = ref<MiotDocEntry | null>(null);
+
+/** 参数表列（接口调试 / 文档共用） */
+const { t } = useI18n();
+const paramColumns = [
+    { title: t('packet.paramName'), key: 'name', width: 240 },
+    { title: t('packet.paramType'), key: 'type', width: 100, render: (row: { type: string }) => row.type || '-' },
+    {
+        title: t('packet.paramRequired'),
+        key: 'required',
+        width: 90,
+        render: (row: { required: boolean }) =>
+            h(NTag, { size: 'tiny', type: row.required ? 'error' : 'default' }, { default: () => (row.required ? t('packet.yes') : t('packet.no')) }),
+    },
+    { title: t('packet.paramDefault'), key: 'default', width: 140, render: (row: { default: string | null }) => row.default ?? '-' },
+    { title: t('packet.paramDesc'), key: 'desc' },
+];
+const docParamColumns = paramColumns;
+
+/** 数据体字段表列 */
+const typeFieldColumns = [
+    // name 不设固定宽度：按内容自动撑开
+    { title: t('packet.fieldName'), key: 'name', width: 240 },
+    { title: t('packet.fieldType'), key: 'type', width: 180 },
+    { title: t('packet.fieldDesc'), key: 'desc' },
+];
+
+/** 为返回字段树生成唯一路径 key（防嵌套同名冲突） */
+function buildFieldKeys(fields: MiotDocTypeField[], prefix = ''): (MiotDocTypeField & { key: string })[] {
+    return fields.map((f) => {
+        const key = prefix ? `${prefix}.${f.name}` : f.name;
+        return { ...f, key, children: buildFieldKeys(f.children ?? [], key) };
+    });
+}
+
+/** 当前方法的返回字段树（带唯一 key） */
+const activeFieldTree = computed(() => buildFieldKeys(activeFn.value?.returnsFields ?? []));
+
+/** 展开行 key（受控模式） */
+const expandedRowKeys = ref<string[]>([]);
+
+/** 有嵌套子字段的行 → 点击展开下钻（唯一路径 key，防嵌套同名冲突） */
+function typeRowProps(row: MiotDocTypeField & { key: string }) {
+    if (!row.children?.length) return {};
+    return {
+        style: 'cursor: pointer',
+        // 阻止冒泡：点击子表行时不得触发父行 onClick
+        onClick: (e: MouseEvent) => {
+            e.stopPropagation();
+            const idx = expandedRowKeys.value.indexOf(row.key);
+            if (idx >= 0) expandedRowKeys.value.splice(idx, 1);
+            else expandedRowKeys.value.push(row.key);
+        },
+    };
+}
+
+/** 展开区：渲染嵌套对象字段表（同样受控展开） */
+function typeExpandedRowRender(row: MiotDocTypeField & { key: string; children: MiotDocTypeField[] }) {
+    return () => h(NDataTable, {
+        columns: typeFieldColumns,
+        data: row.children,
+        size: 'small',
+        bordered: false,
+        'expanded-row-keys': expandedRowKeys.value,
+        'row-props': typeRowProps,
+    });
+}
+
+function onDocMenuSelect(key: string) {
+    for (const mod of docModules.value) {
+        const fn = mod.functions.find(f => f.name === key);
+        if (fn) {
+            activeFn.value = fn;
+            expandedRowKeys.value = []; // 切换方法时重置展开状态
+            prefillDefaults();
+        }
+    }
+}
+
+const auth = useAuthStore();
+// 复用离散 API（window.$message）：本项目未挂 NMessageProvider，useMessage() 会抛错
+const msg = window.$message;
+
+// ============================================================
+// 接口调试：两级目录（文件分组 → 接口）/ 自定义路径，JSON data 可编辑
+// ============================================================
+const CUSTOM_GROUP = '__custom__';
+
+// 第一级：文件分组 + 自定义
+const groupOptions = computed(() => [
+    ...docModules.value.map(m => ({ label: m.key, value: m.key })),
+    { label: t('packet.custom'), value: CUSTOM_GROUP },
+]);
+
+const selectedGroup = ref(docModules.value[0]?.key ?? CUSTOM_GROUP);
+
+// 第二级：当前分组的接口（从 MIOT_DOCS 派生，自定义组 → 路径输入框）
+const currentEndpoints = computed(() =>
+    docModules.value.find(m => m.key === selectedGroup.value)?.functions ?? [],
+);
+const endpointOptions = computed(() =>
+    currentEndpoints.value.map(fn => ({ label: fn.title, value: fn.endpoint })),
+);
+const isCustom = computed(() => selectedGroup.value === CUSTOM_GROUP);
+
+const selectedPath = ref(currentEndpoints.value[0]?.endpoint ?? '');
+const customPath = ref('/');
+const dataText = ref('{}');
+const encMethod = ref<'aes' | 'rc4'>('aes');
+const sending = ref(false);
+const resultText = ref('');
+const ok = ref<boolean | null>(null);
+const elapsedMs = ref<number | null>(null);
+
+// 当前选中接口（参数表数据源）
+const selectedEndpoint = computed(() =>
+    currentEndpoints.value.find(fn => fn.endpoint === selectedPath.value) ?? null,
+);
+
+// 选中接口的参数说明（来自 JSDoc @param，仅业务参数）
+const selectedParams = computed(() => selectedEndpoint.value?.params ?? []);
+
+/** 注释里的默认值文本 → JSON 值（失败回退字符串） */
+function parseDefault(raw: string): unknown {
+    try { return JSON.parse(raw); } catch { /* fallthrough */ }
+    try { return JSON.parse(raw.replace(/'/g, '"')); } catch { /* fallthrough */ }
+    return raw;
+}
+
+/** 选中接口 → 把带默认值的参数预填进请求 data JSON */
+function prefillDefaults() {
+    const endpoint = selectedEndpoint.value;
+    if (!endpoint?.params?.length) { dataText.value = '{}'; return; }
+    const obj: Record<string, unknown> = {};
+    for (const p of endpoint.params) {
+        if (p.default) obj[p.name] = parseDefault(p.default);
+    }
+    dataText.value = JSON.stringify(obj, null, 2);
+}
+
+function effectivePath(): string {
+    return isCustom.value ? customPath.value.trim() : selectedPath.value;
+}
+
+function onGroupChange(group: string) {
+    selectedGroup.value = group;
+    if (group !== CUSTOM_GROUP) {
+        selectedPath.value = currentEndpoints.value[0]?.endpoint ?? '';
+        prefillDefaults();
+    }
+}
+
+function onEndpointChange(path: string) {
+    selectedPath.value = path;
+    prefillDefaults();
+}
+
+function currentData(): unknown {
+    try {
+        return JSON.parse(dataText.value || '{}');
+    } catch (e) {
+        throw new Error('data 不是合法 JSON：' + (e as Error).message);
+    }
+}
+
+async function sendRequest() {
+    if (!auth.isLoggedIn) { auth.requestLogin(); return; }
+    const path = effectivePath();
+    if (!path.startsWith('/')) { msg.warning(t('packet.pathTip')); return; }
+    sending.value = true;
+    resultText.value = '';
+    ok.value = null;
+    const t0 = performance.now();
+    try {
+        const json = await miotPost(path, currentData(), { enc: encMethod.value, cache: false, dedupe: false });
+        elapsedMs.value = Math.round(performance.now() - t0);
+        ok.value = (json.code ?? 0) === 0;
+        resultText.value = JSON.stringify(json, null, 2);
+    } catch (e) {
+        elapsedMs.value = Math.round(performance.now() - t0);
+        ok.value = false;
+        resultText.value = `请求失败：${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+        sending.value = false;
+    }
+}
+
+// ============================================================
+// 抓包解密：请求内容 + 返回内容，自动识别 RC4 / AES
+// ============================================================
+const tab = ref('send');
+const requestText = ref('');
+const responseText = ref('');
+const capturedSsecurity = ref('');
+const decrypting = ref(false);
+const detectedEnc = ref<'rc4' | 'aes' | null>(null);
+const requestEntries = ref<Array<{ key: string; value: string }>>([]);
+const requestDataText = ref('');
+const requestDataJson = computed<unknown | null>(() => {
+    if (!requestDataText.value) return null;
+    try { return JSON.parse(requestDataText.value); } catch { return null; }
+});
+const responseDataText = ref('');
+
+function fillSsecurity() {
+    capturedSsecurity.value = String((auth.credential as { ssecurity?: string }).ssecurity ?? '');
+}
+
+function parseFormParams(raw: string): Record<string, string> {
+    const text = raw.trim();
+    if (!text) return {};
+    if (text.startsWith('{')) return JSON.parse(text) as Record<string, string>;
+    const params: Record<string, string> = {};
+    for (const [k, v] of new URLSearchParams(text)) params[k] = v;
+    return params;
+}
+
+/** 从请求参数自动识别加密方式：有 aes_hash__ → AES，否则 RC4 */
+function detectEnc(params: Record<string, string>): 'rc4' | 'aes' {
+    return params['aes_hash__'] ? 'aes' : 'rc4';
+}
+
+/** 由请求参数构造解密上下文（密钥派生自 ssecurity + _nonce） */
+function buildCtx(params: Record<string, string>, ssecurity: string): DecryptContext {
+    const sn = signNonce(ssecurity, params['_nonce']);
+    return detectedEnc.value === 'aes'
+        ? { enc: 'aes', key: sn, iv: params['aes_hash__'] ?? '' }
+        : { enc: 'rc4', sn };
+}
+
+async function decryptCaptured() {
+    if (!auth.isLoggedIn) { auth.requestLogin(); return; }
+    decrypting.value = true;
+    requestEntries.value = [];
+    requestDataText.value = '';
+    responseDataText.value = '';
+    detectedEnc.value = null;
+    try {
+        const params = parseFormParams(requestText.value);
+        if (!params._nonce) throw new Error('请求内容中未解析到 _nonce，请确认粘贴的是完整请求 body');
+        const ssecurity = capturedSsecurity.value || String((auth.credential as { ssecurity?: string }).ssecurity ?? '');
+        if (!ssecurity) throw new Error('缺少 ssecurity（请先登录，或手动粘贴）');
+
+        detectedEnc.value = detectEnc(params);
+        // 1) 请求解密（业务参数）
+        const out = await decryptMiotParams(params, ssecurity);
+        requestEntries.value = Object.entries(out).map(([key, value]) => ({ key, value }));
+        requestDataText.value = out.data ?? '';
+
+        // 2) 返回解密（单密文，密钥与请求同源）
+        if (responseText.value.trim()) {
+            const ctx = buildCtx(params, ssecurity);
+            const content = await parseMiotContent<unknown>(responseText.value.trim(), ctx);
+            responseDataText.value = typeof content === 'string' ? content : JSON.stringify(content, null, 2);
+        }
+        msg.success(t('packet.decryptOk'));
+    } catch (e) {
+        msg.error(e instanceof Error ? e.message : String(e));
+    } finally {
+        decrypting.value = false;
+    }
+}
+
+// 登录守卫提示
+const notLoggedIn = computed(() => !auth.isLoggedIn);
+
+/** 默认选中第一个模块的第一个方法（必须放在所有声明之后，避免 TDZ） */
+if (docModules.value.length) {
+    activeFn.value = docModules.value[0]!.functions[0] ?? null;
+    prefillDefaults(); // 初始选中即预填默认参数
+}
+</script>

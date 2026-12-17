@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DeusMi",
+  "version": "0.1.0",
+  "identifier": "com.deusit.deusmi",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "DeusMi",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 800,
+        "minHeight": 540,
+        "decorations": false,
+        "resizable": true,
+        "center": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: https://asset.localhost https://account.xiaomi.com https://*.xiaomi.com data: blob: http://localhost:1984 http://127.0.0.1:1984; media-src 'self' blob: http://localhost:1984 http://127.0.0.1:1984; connect-src 'self' ipc: http://ipc.localhost tauri: https://account.xiaomi.com https://api.io.mi.com https://*.xiaomi.com https://*.mi.com http://localhost:1984 ws://localhost:1984 http://127.0.0.1:1984 ws://127.0.0.1:1984"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "appimage", "deb"],
+    "externalBin": ["binaries/go2rtc"],
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/256x256.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "publisher": "DeusIT",
+    "copyright": "2026 DeusIT. All rights reserved.",
+    "shortDescription": "DeusMi - Mi Home Desktop",
+    "longDescription": "基于 Tauri + Vue 3 的米家智能家居桌面控制端。管理 Xiaomi 智能设备、场景和通知。",
+    "category": "Utility",
+    "windows": {
+      "digestAlgorithm": "sha256",
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": true,
+        "compression": "lzma",
+        "startMenuFolder": "DeusMi"
+      },
+      "wix": {
+        "language": "zh-CN"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "dmg": {
+        "appPosition": { "x": 180, "y": 220 },
+        "applicationFolderPosition": { "x": 480, "y": 220 }
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libappindicator3-1"]
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://mi.itnan.com/api/update/{{target}}/{{arch}}/{{current_version}}"
+      ],
+      "pubkey": "",
+      "windows": {
+        "installMode": "passive"
+      },
+      "dialog": true
+    }
+  }
+}

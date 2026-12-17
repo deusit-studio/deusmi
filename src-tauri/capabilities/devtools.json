@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "devtools",
+  "description": "Dev-only capability — enables DevTools and reload in debug mode",
+  "windows": ["main"],
+  "permissions": [
+    "core:webview:allow-internal-toggle-devtools"
+  ]
+}

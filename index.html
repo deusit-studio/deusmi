@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DeusMi</title>
+    <script>
+      // 首帧渲染前就确定明暗主题，避免暗色用户启动时先闪一下白屏
+      (function () {
+        function systemDark() {
+          return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        }
+        var dark = false;
+        try {
+          var saved = JSON.parse(localStorage.getItem('deusmi:theme') || 'null');
+          var mode = saved && saved.mode;
+          dark = mode === 'dark' ? true : mode === 'light' ? false : systemDark();
+        } catch (e) {
+          dark = systemDark();
+        }
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      /* 与 naive-ui NLayout 的背景保持一致：浅色 #fff / 暗色 #101014 */
+      body {
+        background: #fff;
+      }
+      html.dark body {
+        background: #101014;
+      }
+
+      /* 启动屏骨架：加载期间就展示顶部 header + 左侧 sider，内容区放 spinner。
+         颜色对齐 naive-ui：body #fff/#101014，card(header/sider) #fff/#18181c，
+         分割线 light #efeff5 / dark rgba(255,255,255,0.09)。 */
+      #splash {
+        --splash-body: #fff;
+        --splash-panel: #fff;
+        --splash-border: #efeff5;
+        --splash-text: #333;
+        --splash-muted: rgba(0, 0, 0, 0.06);
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        background: var(--splash-body);
+        transition: opacity 0.25s ease;
+      }
+      html.dark #splash {
+        --splash-body: #101014;
+        --splash-panel: #18181c;
+        --splash-border: rgba(255, 255, 255, 0.09);
+        --splash-text: #d5d5d8;
+        --splash-muted: rgba(255, 255, 255, 0.08);
+      }
+      #splash.splash-hide {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #splash .splash-header {
+        flex-shrink: 0;
+        height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px;
+        background: var(--splash-panel);
+        border-bottom: 1px solid var(--splash-border);
+      }
+      #splash .splash-logo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--splash-text);
+        font-weight: 600;
+        font-size: 15px;
+        letter-spacing: 0.5px;
+      }
+      #splash .splash-logo-dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: #2080f0;
+      }
+      #splash .splash-header-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      #splash .splash-btn {
+        width: 22px;
+        height: 22px;
+        border-radius: 4px;
+        background: var(--splash-muted);
+      }
+
+      #splash .splash-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+      }
+      #splash .splash-sider {
+        flex-shrink: 0;
+        width: 200px;
+        padding: 14px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        background: var(--splash-panel);
+        border-right: 1px solid var(--splash-border);
+      }
+      #splash .splash-menu-item {
+        height: 16px;
+        border-radius: 4px;
+        background: var(--splash-muted);
+      }
+      #splash .splash-menu-item:first-child {
+        width: 70%;
+      }
+      #splash .splash-menu-item:nth-child(2) {
+        width: 55%;
+      }
+      #splash .splash-menu-item:nth-child(3) {
+        width: 65%;
+      }
+
+      #splash .splash-content {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #splash .spinner {
+        width: 32px;
+        height: 32px;
+        border: 3px solid rgba(0, 0, 0, 0.12);
+        border-top-color: #2080f0;
+        border-radius: 50%;
+        animation: deusmi-spin 0.8s linear infinite;
+      }
+      html.dark #splash .spinner {
+        border-color: rgba(255, 255, 255, 0.16);
+      }
+      @keyframes deusmi-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <!-- 启动屏：挂载完成前覆盖在 #app 之上，首屏就绪后由 main.ts 淡出移除 -->
+    <div id="splash">
+      <div class="splash-header">
+        <div class="splash-logo">
+          <span class="splash-logo-dot"></span>
+          <span>DeusMi</span>
+        </div>
+        <div class="splash-header-right">
+          <span class="splash-btn"></span>
+          <span class="splash-btn"></span>
+          <span class="splash-btn"></span>
+        </div>
+      </div>
+      <div class="splash-body">
+        <div class="splash-sider">
+          <span class="splash-menu-item"></span>
+          <span class="splash-menu-item"></span>
+          <span class="splash-menu-item"></span>
+          <span class="splash-menu-item"></span>
+        </div>
+        <div class="splash-content">
+          <div class="spinner"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,46 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window — production permissions",
+  "windows": ["main", "login"],
+  "permissions": [
+    "core:event:default",
+    "core:webview:allow-create-webview-window",
+    "core:window:default",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-is-maximized",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-start-dragging",
+    "core:app:default",
+    "core:resources:default",
+    "opener:default",
+    "updater:default",
+    "dialog:default",
+    {
+      "identifier": "http:default",
+      "allow": [
+        { "url": "https://account.xiaomi.com" },
+        { "url": "https://api.io.mi.com" },
+        { "url": "https://api.mijia.tech" },
+        { "url": "https://sts.api.io.mi.com" },
+        { "url": "https://sts.api.mijia.tech" },
+        { "url": "https://*.lp.account.xiaomi.com" },
+        { "url": "https://miot-spec.org" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-write-file",
+      "allow": [{ "path": "**" }]
+    },
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [{ "path": "**" }]
+    }
+  ]
+}

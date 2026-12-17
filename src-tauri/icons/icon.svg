@@ -1,0 +1,77 @@
+<svg id="组_1" data-name="组 1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <style>
+      .cls-1, .cls-2, .cls-4 {
+        fill: #455;
+      }
+
+      .cls-2, .cls-3, .cls-4, .cls-6 {
+        fill-rule: evenodd;
+      }
+
+      .cls-3 {
+        fill: none;
+        stroke: #00bf9a;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 24px;
+      }
+
+      .cls-4 {
+        filter: url(#filter);
+      }
+
+      .cls-5 {
+        filter: url(#filter-2);
+      }
+
+      .cls-6, .cls-7 {
+        fill: #00bf9a;
+      }
+
+      .cls-8 {
+        fill: #8d9693;
+      }
+    </style>
+    <filter id="filter" x="362.312" y="343.719" width="299.719" height="336.125" filterUnits="userSpaceOnUse">
+      <feOffset result="offset" dx="-5.657" dy="-5.657" in="SourceAlpha"/>
+      <feGaussianBlur result="blur" stdDeviation="1.414"/>
+      <feFlood result="flood" flood-opacity="0"/>
+      <feComposite result="composite" operator="in" in2="blur"/>
+      <feBlend result="blend" in="SourceGraphic"/>
+      <feGaussianBlur result="blur-2" stdDeviation="3.162" in="SourceAlpha"/>
+      <feFlood result="flood-2" flood-color="#212e2f"/>
+      <feComposite result="composite-2" operator="out" in2="blur-2"/>
+      <feOffset result="offset-2"/>
+      <feComposite result="composite-3" operator="in" in2="SourceAlpha"/>
+      <feBlend result="blend-2" in2="blend"/>
+    </filter>
+    <filter id="filter-2" filterUnits="userSpaceOnUse">
+      <feOffset result="offset" dx="-0.707" dy="-0.707" in="SourceAlpha"/>
+      <feGaussianBlur result="blur" stdDeviation="1.414"/>
+      <feFlood result="flood" flood-opacity="0"/>
+      <feComposite result="composite" operator="in" in2="blur"/>
+      <feBlend result="blend" in="SourceGraphic"/>
+      <feGaussianBlur result="blur-2" stdDeviation="1.414" in="SourceAlpha"/>
+      <feFlood result="flood-2" flood-opacity="0.35"/>
+      <feComposite result="composite-2" operator="out" in2="blur-2"/>
+      <feOffset result="offset-2" dx="-7.071" dy="-7.071"/>
+      <feComposite result="composite-3" operator="in" in2="SourceAlpha"/>
+      <feBlend result="blend-2" mode="multiply" in2="blend"/>
+    </filter>
+  </defs>
+  <rect id="矩形_1" data-name="矩形 1" class="cls-1" x="498" y="222" width="28" height="581" rx="14" ry="14"/>
+  <path id="矩形_1_拷贝" data-name="矩形 1 拷贝" class="cls-2" d="M763.58,367.25a14,14,0,0,1-5.124,19.124l-478.912,276.5a14,14,0,1,1-14-24.248l478.912-276.5A14,14,0,0,1,763.58,367.25Z"/>
+  <path id="矩形_1_拷贝_2" data-name="矩形 1 拷贝 2" class="cls-2" d="M763.58,657.75a14,14,0,0,1-19.124,5.124l-478.912-276.5a14,14,0,0,1,14-24.248l478.912,276.5A14,14,0,0,1,763.58,657.75Z"/>
+  <image id="矩形_1_拷贝_2-2" data-name="矩形 1 拷贝 2" x="259" y="360" width="283" height="169" xlink:href="data:img/png;base64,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"/>
+  <path id="多边形_1" data-name="多边形 1" class="cls-3" d="M906.843,257.874A46.35,46.35,0,0,1,930,298.032l-0.3,429.14a46.345,46.345,0,0,1-23.187,40.112L534.785,981.724a46.346,46.346,0,0,1-46.354-.02L117.039,767.02a46.347,46.347,0,0,1-23.152-40.158l0.3-429.14a46.346,46.346,0,0,1,23.187-40.113L489.1,43.17a46.347,46.347,0,0,1,46.354.02Z"/>
+  <path id="多边形_1_拷贝" data-name="多边形 1 拷贝" class="cls-4" d="M647.541,417.208a28.948,28.948,0,0,1,14.5,25.107l-0.179,139.1a28.952,28.952,0,0,1-14.536,25.054L526.488,675.956a29.111,29.111,0,0,1-29.052-.021L376.814,606.34a28.951,28.951,0,0,1-14.5-25.107l0.179-139.1a28.949,28.949,0,0,1,14.535-25.054l120.837-69.485a29.113,29.113,0,0,1,29.053.021Z"/>
+  <g id="组_2" data-name="组 2" class="cls-5">
+    <path id="椭圆_1" data-name="椭圆 1" class="cls-6" d="M512.048,178.394a61.136,61.136,0,1,1-61.2,61.136A61.168,61.168,0,0,1,512.048,178.394Z"/>
+    <circle id="椭圆_1_拷贝" data-name="椭圆 1 拷贝" class="cls-7" cx="765.359" cy="360.219" r="61.203"/>
+    <path id="椭圆_1_拷贝_2" data-name="椭圆 1 拷贝 2" class="cls-6" d="M764.878,591.039a61.136,61.136,0,1,1-61.2,61.136A61.168,61.168,0,0,1,764.878,591.039Z"/>
+    <circle id="椭圆_1_拷贝_3" data-name="椭圆 1 拷贝 3" class="cls-7" cx="258.469" cy="652.171" r="61.188"/>
+    <path id="椭圆_1_拷贝_4" data-name="椭圆 1 拷贝 4" class="cls-6" d="M258,299.081a61.136,61.136,0,1,1-61.2,61.135A61.168,61.168,0,0,1,258,299.081Z"/>
+    <circle id="椭圆_1_拷贝_5" data-name="椭圆 1 拷贝 5" class="cls-8" cx="511.172" cy="801.109" r="48.078"/>
+  </g>
+</svg>

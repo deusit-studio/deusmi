@@ -1,0 +1,53 @@
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* 全局：隐藏浏览器原生滚动条（内容区由 naive-ui NScrollbar 管理） */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* 允许输入区域选择文本 */
+input,
+textarea {
+  user-select: auto;
+}
+
+/* 窗口失焦时，抹掉 Naive UI 按钮的 :hover / :focus / :active 视觉状态，
+   避免最小化后按钮"卡"在悬停样式上 */
+html.window-blurred .n-button:hover,
+html.window-blurred .n-button:focus,
+html.window-blurred .n-button:active {
+    --n-color-hover: var(--n-color) !important;
+    --n-color-focus: var(--n-color) !important;
+    --n-color-pressed: var(--n-color) !important;
+    --n-text-color-hover: var(--n-text-color) !important;
+    --n-text-color-focus: var(--n-text-color) !important;
+    --n-text-color-pressed: var(--n-text-color) !important;
+    --n-border-hover: var(--n-border) !important;
+    --n-border-focus: var(--n-border) !important;
+    --n-border-pressed: var(--n-border) !important;
+}
+
+/* 全局：n-radio__label 与按钮外框垂直居中有约 1.2px 偏差，校正（Naive UI 运行时 CSS-in-JS，此全局规则后加载可覆盖） */
+.n-radio__label {
+    margin-top: -1.2px;
+}
