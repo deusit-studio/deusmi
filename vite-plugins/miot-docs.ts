@@ -36,6 +36,8 @@ export interface MiotDocEntry {
     returns: string;
     /** @returns 数据体类型（MiotResult<HomeList> → HomeList） */
     returnsType: string | null;
+    /** @returns 类型后的说明（如「（家庭 id）」），无则空串 */
+    returnsDesc: string;
     /** @returns 数据体字段详情（嵌套对象 children 可下钻） */
     returnsFields: MiotDocTypeField[];
 }
@@ -89,6 +91,15 @@ const MAX_TYPE_DEPTH = 2;
 function extractTypeRef(type: string): string | null {
     const m = type.match(/([A-Za-z_$][\w$]*)/);
     return m && /^[A-Z]/.test(m[1]!) ? m[1]! : null;
+}
+
+/** 无显式默认值时按类型推断：数组 → []，对象 → {}（其余留 null，由页面回退 ''） */
+function inferDefault(type: string): string | null {
+    const t = type.trim().toLowerCase();
+    // 数组：string[] / Array / array（大小写不敏感）
+    if (t.endsWith('[]') || t.includes('array')) return '[]';
+    if (t === 'object') return '{}';
+    return null;
 }
 
 /** 在类型系统里解析 interface 字段（含嵌套下钻；stack 防自引用环） */
@@ -279,6 +290,7 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
                                 subName = inner;
                             }
                         }
+                        if (subDefault === null) subDefault = inferDefault(subType);
 
                         // params.fg → fg
                         subName = subName.split('.').pop()!;
@@ -297,14 +309,20 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
 
             // 直接参数（过滤控制选项）
             if (SKIP_PARAMS.has(baseName)) continue;
+            if (defaultVal === null) defaultVal = inferDefault(type);
             params.push({ name: baseName, type, required, default: defaultVal, desc });
         }
 
-        // 提取 @returns（数据体类型，如 Promise<MiotResult<HomeList>> → HomeList）
-        const returnsMatch = commentRaw.match(/\*\s*@returns\s+`([^`]+)`/);
+        // 提取 @returns（数据体类型，如 Promise<MiotResult<HomeList>> → HomeList；类型后可跟说明「家庭ID」）
+        const returnsMatch = commentRaw.match(/\*\s*@returns\s+`([^`]+)`\s*([^*\n]*)/);
         const returns = returnsMatch?.[1] ?? '';
-        const returnsType = parseDataType(returns);
-        const returnsFields = returnsType ? resolveTypeFields(returnsType) : [];
+        const returnsDesc = (returnsMatch?.[2] ?? '').replace(/^[（(-\s]+/, '').trim();
+        const returnsType = returns ? parseDataType(returns) : null;
+        const returnsFields = returnsType ? (resolveTypeFields(returnsType) ?? []) : [];
+        // 标量返回（如 number=家庭id）：无可解析字段，有说明时合成一行伪字段，让文档区展示
+        const finalReturnsFields = returnsFields.length
+            ? returnsFields
+            : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', children: [] }] : []);
 
         results.push({
             title: extractTitle(commentRaw, fnName),
@@ -315,7 +333,8 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
             params,
             returns,
             returnsType,
-            returnsFields: returnsFields ?? [],
+            returnsDesc,
+            returnsFields: finalReturnsFields,
         });
 
         i++;

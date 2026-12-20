@@ -91,14 +91,18 @@ export const useHomeStore = defineStore('home', {
         async load() {
             try {
                 // 一次获取所有家庭的房间排序（info[] 每条一个家庭：home_id + room_order）
-                const homelist = (await getMiotClient().homeroom.getHome()).result?.homelist ?? [];
+                const homelist = (await getMiotClient().homeroom.getHome({limit:3})).result?.homelist ?? [];
 
-                 console.log(1111)
-                // console.log(await getMiotClient().smh.getHomeEnvData( {home_id:'739001696385'}))
-                 console.log(await getMiotClient().smh.getHomeDataNew( {home_id:'739001696385'}))
+                // console.log(1111)
+                // console.log(await getMiotClient().homeroom.getDevRoomPage())
+                // console.log(await getMiotClient().homeroom.addHome({name:'test'}))
+                // console.log(await getMiotClient().homeroom.getHome({limit:3}))
+                // console.log(await getMiotClient().homeroom.getHome({limit:1}))
+                // console.log(await getMiotClient().homeroom.getHomePage({start_id:1023842314}))
+                //  console.log(await getMiotClient().smh.getHomeDataNew( {home_id:'739001696385'}))
                 // console.log(await getMiotClient().smh.getOfflineDeviceList( {home_id:'739001696385'}))
                 // console.log(await getMiotClient().smh.getDashboardStatus( {home_id:'739001696385'}))
-                 console.log(1111)
+                // console.log(1111)
 
                 const orderList = (await getMiotClient().home.getUnionOrder({ home_id: homelist.map(home => home.id), owner_uid: homelist[0]?.uid ?? '' })).result?.info ?? [];
 

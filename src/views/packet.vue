@@ -14,12 +14,17 @@
                         <div class="space-y-3">
                             <div class="flex items-center gap-2">
                                 <NSelect v-model:value="selectedGroup" :options="groupOptions" style="width: 180px" @update:value="onGroupChange" />
-                                <NSelect v-if="!isCustom" v-model:value="selectedPath" :options="endpointOptions" filterable @update:value="onEndpointChange" />
+                                <NSelect v-if="!isCustom" v-model:value="selectedFn" :options="endpointOptions" filterable @update:value="onEndpointChange" />
                                 <NInput v-else v-model:value="customPath" placeholder="/v2/home/xxx" />
                             </div>
-                            <!-- 接口描述（端点 / 降级说明） -->
-                            <NAlert v-if="selectedEndpoint?.description || selectedEndpoint?.endpoint" :show-icon="false" type="info" :title="selectedEndpoint.endpoint ? `端点：${selectedEndpoint.endpoint}` : ''">
-                                <div class="whitespace-pre-line text-sm">{{ selectedEndpoint?.description }}</div>
+                            <!-- 接口描述 -->
+                            <NAlert :show-icon="false" type="info">
+                                <div class="text-lg text-white flex items-center gap-2" v-if="selectedEndpoint?.name">
+                                    接口方法
+                                    <NButton type="info" text @click="copyText(selectedEndpoint?.name)">{{ selectedEndpoint?.name }}</NButton>
+                                </div>
+                                <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.endpoint">{{ selectedEndpoint?.endpoint }}</div>
+                                <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.description">{{ selectedEndpoint?.description }}</div>
                             </NAlert>
                             <!-- 参数表（选中接口的 data 参数说明） -->
                             <NDataTable :columns="paramColumns" :data="selectedParams" size="small"/>
@@ -35,14 +40,17 @@
                         </div>
                     </NCard>
 
-                    <NCard v-if="resultText" size="small" class="mt-3">
+                    <NCard v-if="resultText" size="small" class="mt-3 max-h-80" content-scrollable segmented>
                         <template #header>
                             <div class="flex items-center gap-2">
                                 <NTag :type="ok ? 'success' : 'error'" size="small">{{ ok ? t('packet.ok') : t('packet.fail') }}</NTag>
                                 <span class="text-xs text-gray-400">{{ elapsedMs != null ? t('packet.elapsed', { ms: elapsedMs }) : '' }}</span>
                             </div>
                         </template>
-                        <NCode :code="resultText" language="json" word-wrap />
+                        <template #header-extra>
+                            <NButton type="success" text @click="onCopyResult">{{ copied ? t('packet.copied') : t('packet.copyJson') }}</NButton>
+                        </template>
+                        <JsonViewer :raw="resultText" :expandDepth="2" :copyable="false"/>
                     </NCard>
                 </NSpin>
             </NTabPane>
@@ -118,7 +126,7 @@
                         <div v-for="entry in requestEntries" :key="entry.key" class="mb-3">
                             <div class="mb-1 text-xs font-semibold text-gray-500">{{ entry.key }}</div>
                             <pre v-if="entry.key === 'data' && requestDataJson" class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">
-                    {{ JSON.stringify(requestDataJson, null, 2) }}</pre>
+                    {{ JSON.stringify(requestDataJson, null, 4) }}</pre>
                             <pre v-else class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">
                     {{ entry.value }}</pre>
                         </div>
@@ -136,14 +144,39 @@
 </template>
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NCode, NTag, NDataTable, NMenu, NAlert } from 'naive-ui';
+import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NMenu, NAlert } from 'naive-ui';
+import JsonViewer from '../components/common/JsonViewer.vue';
 import { h } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useAuthStore } from '../stores/modules/auth.ts';
-import { miotPost, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
+import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
+
+/** client 上有对应方法的模块（与 getMiotClient() 的子模块一一对应） */
+const API_MODULES = new Set([
+    'homeroom', 'home', 'device', 'smh', 'scene',
+    'user', 'camera', 'share', 'product', 'group',
+    'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
+]);
+
+/**
+ * 调试请求路由：选中方法在 client 上有封装 → 调用 getMiotClient().<module>.<name>(data)
+ *（走封装方法：自带参数校验/缓存/降级逻辑）；否则回退原始 miotPost 直发。
+ */
+function resolveApiCall(entry: MiotDocEntry | null, data: unknown): Promise<unknown> {
+    const path = entry?.endpoint ?? '';
+    if (entry && API_MODULES.has(entry.module)) {
+        const mod = (getMiotClient() as unknown as Record<string, Record<string, unknown>>)[entry.module];
+        console.log(entry)
+        const fn = mod?.[entry.name] as ((d: unknown) => Promise<unknown>) | undefined;
+            console.log(fn)
+        if (typeof fn === 'function') return fn(data);
+    }
+    return miotPost(path, data, { enc: encMethod.value, cache: false, dedupe: false });
+}
 import { MIOT_DOCS } from 'virtual:miot-docs';
 import type { MiotDocEntry, MiotDocTypeField } from 'virtual:miot-docs';
-console.log(MIOT_DOCS)
+import { copyText } from '../utils/tools';
+
 // ============================================================
 // API 文档：一级节点手动排序，按 MODULE_ORDER 数组顺序渲染
 // ============================================================
@@ -198,7 +231,7 @@ const paramColumns = [
         render: (row: { required: boolean }) =>
             h(NTag, { size: 'tiny', type: row.required ? 'error' : 'default' }, { default: () => (row.required ? t('packet.yes') : t('packet.no')) }),
     },
-    { title: t('packet.paramDefault'), key: 'default', width: 140, render: (row: { default: string | null }) => row.default ?? '-' },
+    { title: t('packet.paramDefault'), key: 'default', width: 140, render: (row: { default: string | null }) => row.default ?? '' },
     { title: t('packet.paramDesc'), key: 'desc' },
 ];
 const docParamColumns = paramColumns;
@@ -285,22 +318,25 @@ const currentEndpoints = computed(() =>
     docModules.value.find(m => m.key === selectedGroup.value)?.functions ?? [],
 );
 const endpointOptions = computed(() =>
-    currentEndpoints.value.map(fn => ({ label: fn.title, value: fn.endpoint })),
+    currentEndpoints.value.map(fn => ({ label: fn.title, value: fn.name })),
 );
 const isCustom = computed(() => selectedGroup.value === CUSTOM_GROUP);
 
-const selectedPath = ref(currentEndpoints.value[0]?.endpoint ?? '');
+/** 选中的方法名（同一端点多方法共用时以 name 区分，避免 select 重复 key） */
+const selectedFn = ref(currentEndpoints.value[0]?.name ?? '');
 const customPath = ref('/');
 const dataText = ref('{}');
 const encMethod = ref<'aes' | 'rc4'>('aes');
 const sending = ref(false);
 const resultText = ref('');
+/** 结果区复制成功状态（3s 后复位，按钮文案随之切换） */
+const copied = ref(false);
 const ok = ref<boolean | null>(null);
 const elapsedMs = ref<number | null>(null);
 
-// 当前选中接口（参数表数据源）
+// 当前选中接口（参数表数据源，按方法名查找）
 const selectedEndpoint = computed(() =>
-    currentEndpoints.value.find(fn => fn.endpoint === selectedPath.value) ?? null,
+    currentEndpoints.value.find(fn => fn.name === selectedFn.value) ?? null,
 );
 
 // 选中接口的参数说明（来自 JSDoc @param，仅业务参数）
@@ -313,31 +349,42 @@ function parseDefault(raw: string): unknown {
     return raw;
 }
 
-/** 选中接口 → 把带默认值的参数预填进请求 data JSON */
+/** 选中接口 → 把默认值预填进请求 data JSON（= 后无默认值的参数提交 ''） */
 function prefillDefaults() {
     const endpoint = selectedEndpoint.value;
     if (!endpoint?.params?.length) { dataText.value = '{}'; return; }
     const obj: Record<string, unknown> = {};
     for (const p of endpoint.params) {
-        if (p.default) obj[p.name] = parseDefault(p.default);
+        obj[p.name] = p.default ? parseDefault(p.default) : '';
     }
-    dataText.value = JSON.stringify(obj, null, 2);
+    dataText.value = JSON.stringify(obj, null, 4);
 }
 
 function effectivePath(): string {
-    return isCustom.value ? customPath.value.trim() : selectedPath.value;
+    if (isCustom.value) return customPath.value.trim();
+    return selectedEndpoint.value?.endpoint ?? '';
+}
+
+/** 复制结果 JSON：成功后按钮显示“已复制”，3s 后复位 */
+function onCopyResult() {
+    if (copied.value) return; // 复制成功展示中，忽略重复点击
+    copyText(resultText.value, t('packet.copied')).then((ok) => {
+        if (!ok) return;
+        copied.value = true;
+        setTimeout(() => { copied.value = false; }, 3000);
+    });
 }
 
 function onGroupChange(group: string) {
     selectedGroup.value = group;
     if (group !== CUSTOM_GROUP) {
-        selectedPath.value = currentEndpoints.value[0]?.endpoint ?? '';
+        selectedFn.value = currentEndpoints.value[0]?.name ?? '';
         prefillDefaults();
     }
 }
 
-function onEndpointChange(path: string) {
-    selectedPath.value = path;
+function onEndpointChange(name: string) {
+    selectedFn.value = name;
     prefillDefaults();
 }
 
@@ -358,14 +405,16 @@ async function sendRequest() {
     ok.value = null;
     const t0 = performance.now();
     try {
-        const json = await miotPost(path, currentData(), { enc: encMethod.value, cache: false, dedupe: false });
+        // 优先走 client 封装方法（getMiotClient().homeroom.addHome(...)），无封装则原始直发
+        const json = (await resolveApiCall(selectedEndpoint.value, currentData())) as { code?: number; result?: unknown };
         elapsedMs.value = Math.round(performance.now() - t0);
         ok.value = (json.code ?? 0) === 0;
-        resultText.value = JSON.stringify(json, null, 2);
+        resultText.value = JSON.stringify(json, null, 4);
     } catch (e) {
         elapsedMs.value = Math.round(performance.now() - t0);
         ok.value = false;
-        resultText.value = `请求失败：${e instanceof Error ? e.message : String(e)}`;
+        const err = e as { resp?: unknown; content?: unknown; message?: string };
+        resultText.value = err.content ? JSON.stringify(err.content, null, 4) : err.message ?? String(e);
     } finally {
         sending.value = false;
     }
@@ -437,7 +486,7 @@ async function decryptCaptured() {
         if (responseText.value.trim()) {
             const ctx = buildCtx(params, ssecurity);
             const content = await parseMiotContent<unknown>(responseText.value.trim(), ctx);
-            responseDataText.value = typeof content === 'string' ? content : JSON.stringify(content, null, 2);
+            responseDataText.value = typeof content === 'string' ? content : JSON.stringify(content, null, 4);
         }
         msg.success(t('packet.decryptOk'));
     } catch (e) {

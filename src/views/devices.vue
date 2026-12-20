@@ -20,8 +20,8 @@
                     <!-- 环境数据条（env/city 已由 home store 附加到 home 与 room，为空则整条不渲染） -->
                     <EnvCard :envInfo="roomTabValue === 'house' ? homeStore.currentHome?.env_info : homeStore.rooms.find(r => String(r.id) === roomTabValue)?.env_info" :cityInfo="roomTabValue === 'house' ? homeStore.currentHome?.city_env_info : null" />
 
-                    <!-- GridStack 网格：Vue 渲染 item + DeviceCard，gridstack init 增强 -->
-                    <div ref="gridEl" class="grid-stack">
+                    <!-- GridStack 网格：仅活动 tab 渲染容器，切换时重建 grid（Vue 渲染 item + DeviceCard，gridstack init 增强） -->
+                    <div v-if="roomTabValue === room.name" :ref="(el) => setGridRef(el)" class="grid-stack">
                         <div
                             v-for="d in orderedDevices"
                             :key="d.did"
@@ -32,13 +32,17 @@
                             :class="{ selected: selectMode && selectedDids.includes(d.did) }"
                             @contextmenu.prevent="onContextMenu($event, d)"
                         >
-                            <DeviceCard
-                                :device="d"
-                                @click="deviceStore.selectDevice(d)"
-                                @update="onQuickUpdate(d.did, $event)"
-                                @live="openLive(d)"
-                                @longpress="onCardLongpress(d)"
-                            />
+                            <!-- 自带 content 层：gridstack 才不会插入自己的包裹层，
+                                 否则 Vue patch 与真实 DOM 不一致会报错 -->
+                            <div class="grid-stack-item-content">
+                                <DeviceCard
+                                    :device="d"
+                                    @click="deviceStore.selectDevice(d)"
+                                    @update="onQuickUpdate(d.did, $event)"
+                                    @live="openLive(d)"
+                                    @longpress="onCardLongpress(d)"
+                                />
+                            </div>
                         </div>
                     </div>
 
@@ -78,6 +82,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
+import type { ComponentPublicInstance } from 'vue';
 import { NAlert, NButton, NEmpty, NSpin, NDropdown, NTabs, NTabPane } from 'naive-ui';
 import type { DeviceInfo } from '@deusmi/miot';
 import EnvCard from '../components/device/EnvCard.vue';
@@ -93,7 +98,6 @@ import { useCameraStore } from '../stores/modules/camera';
 // gridstack 动态加载：未安装时卡片照常显示，仅不能拖动
 type GridStackModule = typeof import('gridstack');
 const gridMod = ref<GridStackModule | null>(null);
-const gridstackReady = ref(false);
 
 const { t } = useI18n();
 const message = window.$message;
@@ -103,7 +107,7 @@ const auth = useAuthStore();
 const cameraStore = useCameraStore();
 
 const loadError = ref('');
-const gridEl = ref<HTMLElement | null>(null);
+let gridEl: HTMLElement | null = null;
 let grid: any = null;
 
 // ---- 房间 tabs ----
@@ -187,7 +191,7 @@ function onContextMenu(e: MouseEvent, d: DeviceInfo) {
 
 function onCardLongpress(d: DeviceInfo) {
     if (selectMode.value) { toggleSelect(d.did); return; }
-    if (!grid || !gridstackReady.value) { enterSelect(d.did); return; }
+    if (!grid) { enterSelect(d.did); return; }
     let dragged = false;
     grid.enableMove(true);
     const onDrag = () => { dragged = true; cleanup(); persistGrid(); };
@@ -222,15 +226,15 @@ const GRID_LAYOUT_KEY = 'deusmi:device-grid-layout';
 
 /** Vue 渲染完 item 后增量交给 gridstack（已接管的跳过） */
 function syncGrid() {
-    if (!gridstackReady.value || !grid || !gridEl.value) return;
-    gridEl.value.querySelectorAll<HTMLElement>('.grid-stack-item').forEach((el) => {
+    if (!grid || !gridEl) return;
+    gridEl.querySelectorAll<HTMLElement>('.grid-stack-item').forEach((el) => {
         if (!(el as any).gridstackNode) grid.makeWidget(el);
     });
 }
 
 /** 拖动/调整大小后落定：存 node 布局 */
 function persistGrid() {
-    if (!grid || !gridstackReady.value) return;
+    if (!grid) return;
     const nodes = grid.engine.nodes.map((n: any) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h }));
     localStorage.setItem(`${GRID_LAYOUT_KEY}:${roomTabValue.value}`, JSON.stringify(nodes));
 }
@@ -245,24 +249,54 @@ function loadSavedLayout() {
     } catch { /* 忽略 */ }
 }
 
-async function initGridstack() {
-    if (gridstackReady.value || !gridEl.value) return;
+function destroyGrid() {
+    if (grid) {
+        try { grid.destroy(); } catch (e) { console.warn('[deusmi] grid.destroy failed:', e); }
+    }
+    grid = null;
+    gridEl = null;
+    mountSeq++; // 使所有 in-flight 的 mountGridstack 失效
+}
+
+let mountSeq = 0;
+
+/** 自愈：容器还活着但 grid 缺失（或落在旧容器上）时补一次 init；DOM 稳定后自然收敛 */
+function ensureGrid() {
+    if (grid || !gridEl || !gridEl.isConnected) return;
+    mountSeq++;
+    void mountGridstack(gridEl as HTMLElement, mountSeq);
+}
+
+/** 容器挂载（活动 tab 渲染出 .grid-stack）后初始化；tab 切换时旧容器销毁会触发重建 */
+function setGridRef(el: Element | ComponentPublicInstance | null) {
+    gridEl = el as HTMLElement | null;
+    if (!gridEl) { destroyGrid(); return; }
+    mountSeq++; // 新世代：作废所有 in-flight 任务
+    void mountGridstack(el as HTMLElement, mountSeq);
+}
+
+async function mountGridstack(el: HTMLElement, seq: number) {
     try {
         const mod = await import('gridstack');
         await import('gridstack/dist/gridstack.min.css');
+        // 世代过期（容器已销毁/被替换）或节点已游离 → 放弃（ensureGrid 兜底活容器）
+        if (seq !== mountSeq || !el.isConnected) { ensureGrid(); return; }
         gridMod.value = mod as GridStackModule;
+        destroyGrid(); // 防重复 init（setGridRef 与 watch 竞态）
+        gridEl = el;   // destroyGrid 会把 gridEl 清空，这里重新绑定
+        // 校验与 init 之间节点仍可能被拆：再确认一次
+        if (!el.isConnected) { ensureGrid(); return; }
         grid = mod.GridStack.init({
             column: GRID_COLS,
             cellHeight: 90,
             margin: 8,
             disableDrag: true,       // 长按后 enableMove(true) 才允许拖
             disableResize: false,    // 拖角 resize 常显
-        }, gridEl.value);
-        gridstackReady.value = true;
+        }, el);
         await nextTick(syncGrid);
     } catch (e) {
+        if (gridEl === el) grid = null;
         console.warn('[deusmi] gridstack 不可用，卡片仅显示不可拖动:', e);
-        gridstackReady.value = false;
     }
 }
 
@@ -309,12 +343,12 @@ function moreAction(key: string) {
 }
 
 function didToEl(did: string): HTMLElement | null {
-    return gridEl.value?.querySelector(`.grid-stack-item[data-did="${did}"]`) ?? null;
+    return gridEl?.querySelector(`.grid-stack-item[data-did="${did}"]`) ?? null;
 }
 function setCardSize(did: string, kind: SizeKind) {
     sizeMap.set(did, SIZE_MAP[kind]);
     nextTick(() => {
-        if (grid && gridstackReady.value) {
+        if (grid) {
             const el = didToEl(did);
             if (el) grid.update(el, SIZE_MAP[kind]);
         }
@@ -332,16 +366,18 @@ function openLive(d: DeviceInfo) {
     cameraStore.open(d);
 }
 
-onMounted(async () => {
+onMounted(() => {
     if (!auth.isLoggedIn) return;
     deviceStore.load().catch((e) => { loadError.value = e instanceof Error ? e.message : String(e); });
-    await nextTick();
-    await initGridstack();
     loadSavedLayout();
-    await nextTick(syncGrid);
 });
-onBeforeUnmount(() => { if (grid) grid.destroy(); grid = null; });
-watch([() => deviceStore.list, roomTabValue], () => nextTick(syncGrid));
+onBeforeUnmount(() => destroyGrid());
+// tab 切换：v-if 销毁旧容器（setGridRef(null) → destroyGrid），新容器挂载后重新 init；
+// 设备列表变化也要重新布局（设备异步到达时容器可能已 init）
+watch([() => deviceStore.list, roomTabValue], () => {
+    loadSavedLayout();
+    nextTick(syncGrid);
+});
 </script>
 
 <style scoped>
@@ -352,7 +388,7 @@ watch([() => deviceStore.list, roomTabValue], () => nextTick(syncGrid));
     outline: 3px solid #3b82f6;
     outline-offset: 2px;
 }
-.device-item > :deep(*) {
+.device-item :deep(.device-card) {
     height: 100%;
 }
 </style>

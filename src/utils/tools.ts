@@ -38,8 +38,51 @@ export function getDistance(lat1: number, lng1: number, lat2: number, lng2: numb
     return 2 * 6378137 * Math.asin(Math.sqrt(a));
 }
 
+/**
+ * 复制文本到剪贴板
+ * @param text 要复制的文本
+ * @param successMessage 复制成功时的提示信息，默认为"复制成功"
+ * @param failMessage 复制失败时的提示信息，默认为"复制失败，请手动复制"
+ */
+export const copyText = async (
+    text: string,
+    successMessage: string = "复制成功",
+    failMessage: string = "复制失败，请手动复制"
+): Promise<boolean> => {
+    try {
+        // 现代浏览器 Clipboard API
+        if (navigator.clipboard) {
+            await navigator.clipboard.writeText(text);
+            window.$message.success(successMessage);
+            return true;
+        }
+
+        // 兼容旧浏览器的实现
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed"; // 避免滚动到底部
+        document.body.appendChild(textarea);
+        textarea.select();
+
+        const result = document.execCommand("copy");
+        document.body.removeChild(textarea);
+
+        if (result) {
+            window.$message.success(successMessage);
+            return true;
+        } else {
+            throw new Error("execCommand failed");
+        }
+    } catch (err) {
+        console.error("复制失败:", err);
+        window.$message.error(failMessage);
+        return false;
+    }
+};
+
 export default {
     mask,
     currentPosition,
     getDistance,
+    copyText,
 };

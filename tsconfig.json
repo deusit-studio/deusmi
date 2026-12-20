@@ -27,5 +27,4 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "src/types/components.d.ts", "src/types/auto-imports.d.ts", "packages/miot/src/**/*.ts"],
-  "references": [{ "path": "./tsconfig.node.json" }]
 }

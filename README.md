@@ -110,7 +110,6 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
 ```
 
 - 开发模式下优先用 `src-tauri/target/debug/go2rtc.exe`（见 `src-tauri/src/go2rtc.rs` 的 `resolve_sidecar`，可用环境变量 `GO2RTC_PATH` 覆盖）。
-- 上游原版 1.9.14 备份为 `binaries/go2rtc-x86_64-pc-windows-msvc.exe.orig-1914.bak`（不入仓库，本机保留）。
 
 ## **免责声明**
 

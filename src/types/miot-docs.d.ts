@@ -23,6 +23,7 @@ declare module 'virtual:miot-docs' {
         params: MiotDocParam[];
         returns: string;
         returnsType: string | null;
+        returnsDesc: string;
         returnsFields: MiotDocTypeField[];
     }
 

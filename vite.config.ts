@@ -9,7 +9,7 @@ import { loadEnv } from 'vite';
 import { viteMockServe } from 'vite-plugin-mock';
 import svgLoader from 'vite-svg-loader';
 
-import { miotDocsPlugin } from './vite-plugins/miot-docs';
+import { miotDocsPlugin } from './vite-plugins/miot-docs.ts';
 import UnoCSS from 'unocss/vite'
 import AutoImport from "unplugin-auto-import/vite";
 import Components from "unplugin-vue-components/vite";
@@ -91,7 +91,7 @@ export default ({ mode }: ConfigEnv): UserConfig => {
             },
         },
         plugins: [
-            devCorsProxy(),   // ✅ 放在最前面，确保 /__proxy 优先命中
+            devCorsProxy(),
             vue(),
             vueJsx(),
             AutoImport({
