@@ -27,6 +27,7 @@ declare module 'virtual:miot-docs' {
         returnsFields: MiotDocTypeField[];
     }
 
-    export const MIOT_DOCS: MiotDocEntry[];
+    /** 两级文档：文件名(module) → 该文件的方法数组 */
+    export const MIOT_DOCS: Record<string, MiotDocEntry[]>;
 }
 

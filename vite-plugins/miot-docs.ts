@@ -20,6 +20,10 @@ export interface MiotDocTypeField {
     name: string;
     type: string;
     desc: string;
+    /** 注释里写的默认值（约定：`@default x` 或 `（默认 x）` 括号式），签名参数解析优先取它 */
+    default?: string | null;
+    /** 可选字段（字段声明带 ?），返回字段树不展示，签名参数解析区分必填用 */
+    optional?: boolean;
     /** 嵌套字段（类型为对象 / 对象数组时递归下钻，如 HomeInfo[] → HomeInfo 字段） */
     children: MiotDocTypeField[];
 }
@@ -93,6 +97,17 @@ function extractTypeRef(type: string): string | null {
     return m && /^[A-Z]/.test(m[1]!) ? m[1]! : null;
 }
 
+/** 联合类型归一化：纯枚举联合（set|delete，全小写标识符用 | 连接）→ 展示为 'set' | 'delete'；
+ *  含原始类型的联合（number | null 等）/ 类型名 / 数组保持 TS 写法不动 */
+const PRIMITIVE_TYPES = new Set(['number', 'string', 'boolean', 'object', 'null', 'undefined', 'any', 'void', 'never', 'unknown']);
+function normalizeUnionType(type: string): string {
+    const t = type.trim();
+    if (!/^[a-z_$][\w$]*(\s*\|\s*[a-z_$][\w$]*)*$/.test(t)) return type;
+    const parts = t.split('|').map((p) => p.trim());
+    if (parts.some((p) => PRIMITIVE_TYPES.has(p))) return type;
+    return parts.map((p) => `'${p}'`).join(' | ');
+}
+
 /** 无显式默认值时按类型推断：数组 → []，对象 → {}（其余留 null，由页面回退 ''） */
 function inferDefault(type: string): string | null {
     const t = type.trim().toLowerCase();
@@ -128,17 +143,33 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
         const bodyLines = body.split('\n');
         const fields: MiotDocTypeField[] = [];
         for (let li = 0; li < bodyLines.length; li++) {
-            const fm = bodyLines[li]!.match(/^\s*(\w+)\??\s*:\s*([^;]+);/);
+            const fm = bodyLines[li]!.match(/^\s*(\w+)(\??)\s*:\s*([^,;]+)[,;]\s*$/);
             if (!fm) continue;
-            let type = fm[2]!.trim();
+            const optional = fm[2] === '?';
+            let type = fm[3]!.trim();
             type = type.replace(/number\[\]/, 'number[]').replace(/string\[\]/, 'string[]');
-            // 描述：字段行上方的 /** ... */ 注释
+            // 描述：字段行上方的 /** ... */ 注释；注释约定默认值写法：`默认 x` 或 `@default x`
             let desc = '';
+            let fieldDefault: string | null = null;
             let prev = li - 1;
             while (prev >= 0) {
                 const pt = bodyLines[prev]!.trim();
                 if (pt.startsWith('/**')) {
                     desc = pt.replace(/^\/\*\*?\s*/, '').replace(/\s*\*\/\s*$/, '').trim();
+                    // 默认值片段：JSDoc 风格 `@default 11`；或中文括号式 `（默认 11）`（仅此形式算默认值）
+                    const dm = desc.match(/@default\s*[:：]?\s*("([^"]*)"|'([^']*)'|([^）)\s*]+))/)
+                        ?? desc.match(/\(\s*默认\s*[:：]?\s*([^)]*)\)/); // 仅半角英文括号 (默认 x)
+                    if (dm) {
+                        fieldDefault = (dm[2] ?? dm[3] ?? dm[4] ?? '').trim();
+                        // 只剥掉默认值片段，其余描述原样保留；收尾清孤立括号 / 尾部标点
+                        desc = desc.replace(dm[0], '')
+                            .replace(/\(\s*默认\s*[:：]?\s*[^)]*\)/g, '') // 半角括号式残留
+                            .replace(/^[)\s]+|[)\s]+$/g, '') // 首尾孤立半角括号
+                            .replace(/\(\)/g, '') // 剥剩的空括号
+                            .replace(/[，,、]\s*$/, '') // 尾部孤立标点
+                            .replace(/\s{2,}/g, ' ')
+                            .trim();
+                    }
                     break;
                 }
                 if (pt && !pt.startsWith('*')) break;
@@ -153,7 +184,7 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
                     if (childFields?.length) children.push(...childFields);
                 }
             }
-            fields.push({ name: fm[1]!, type, desc, children });
+            fields.push({ name: fm[1]!, type: normalizeUnionType(type), desc, default: fieldDefault, optional, children });
         }
         return fields;
     };
@@ -170,6 +201,111 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
     }
     TYPE_CACHE.set(name, []);
     return [];
+}
+
+/**
+ * 解析函数签名的参数类型 → 参数集合（数据源 2，与 JSDoc @param 备注互补）
+ *   - 具名类型（CtrHomeParams）→ 从 types/*.ts 解析 interface 字段
+ *   - 内联类型（{ home_id: number } & Record<string, unknown>）→ 直接解析内联字段
+ *   - 每个参数：name / type / required / default
+ */
+function parseSignatureParams(sig: string): MiotDocParam[] {
+    const params: MiotDocParam[] = [];
+    if (!sig.trim()) return params;
+
+    // 按顶层逗号切分（注意 {} 内逗号不切）
+    const parts: string[] = [];
+    let depth = 0;
+    let cur = '';
+    for (const ch of sig) {
+        if (ch === '{' || ch === '(' || ch === '[') depth++;
+        else if (ch === '}' || ch === ')' || ch === ']') depth--;
+        if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; continue; }
+        cur += ch;
+    }
+    if (cur.trim()) parts.push(cur);
+
+    for (const part of parts) {
+        const seg = part.trim();
+        if (!seg) continue;
+        // name?: Type = default
+        const pm = seg.match(/^([\w$]+)(\??)\s*:\s*(.+?)(\s*=\s*([\s\S]*))?$/);
+        if (!pm) continue;
+        const name = pm[1]!;
+        if (SKIP_PARAMS.has(name)) continue; // options/enc/cache 等控制参数不展示
+        let type = pm[3]!.trim();
+        const hasQ = pm[2] === '?';
+        let defaultVal: string | null = pm[5]?.trim() ?? null;
+
+        // 内联默认值对象（{ home_id: [], owner_uid: '' }）→ 字段级默认值表
+        let inlineDefaults: Record<string, string> | null = null;
+        if (defaultVal && defaultVal.trim().startsWith('{')) {
+            const defs: Record<string, string> = {};
+            for (const dm of defaultVal.trim().matchAll(/([\w$]+)\s*:\s*("[^"]*"|'[^']*'|\[[^\]]*\]|\{[^{}]*\}|-?\d+(?:\.\d+)?|true|false|null)/g)) {
+                defs[dm[1]!] = dm[2]!;
+            }
+            if (Object.keys(defs).length) inlineDefaults = defs;
+        }
+
+        // 拆掉内联默认值外的尾部（如 & Record<string, unknown>）→ 先取第一个顶层 & 之前的类型片段
+        const ampIdx = type.indexOf(' & ');
+        const namedOrInline = (ampIdx === -1 ? type : type.slice(0, ampIdx)).trim();
+
+        // 具名类型：首字符大写 → types interface
+        const typeRef = /^([A-Z_$][\w$]*)/.exec(namedOrInline)?.[1];
+        if (typeRef && !/^(Record|Promise|MiotResult|Partial|PickArray)/.test(typeRef)) {
+            const fields = resolveTypeFields(typeRef);
+            if (fields?.length) {
+                for (const f of fields) {
+                    params.push({
+                        name: f.name,
+                        type: f.type,
+                        required: !f.optional,
+                        default: f.default ?? inferDefault(f.type),
+                        desc: f.desc,
+                    });
+                }
+                continue; // 该参数整体已由类型展开
+            }
+        }
+
+        // 内联类型（{ a: number, b?: string }）或裸类型，字段级默认值优先取签名默认值对象
+        const inlineFields = parseInlineFields(namedOrInline, inlineDefaults);
+        if (inlineFields.length) {
+            for (const f of inlineFields) params.push(f);
+            continue;
+        }
+
+        // 裸类型（如 unknown / number）
+        if (defaultVal === null) defaultVal = inferDefault(type);
+        params.push({ name, type: normalizeUnionType(type), required: !hasQ && defaultVal == null, default: defaultVal, desc: '' });
+    }
+    return params;
+}
+
+/** 解析内联对象类型 `{ a: number, b?: string }` 的字段 */
+function parseInlineFields(type: string, defaults: Record<string, string> | null = null): MiotDocParam[] {
+    const m = type.match(/\{([\s\S]*)\}/);
+    if (!m) return [];
+    const body = m[1]!;
+    // 去 & Record<string, unknown> 之类尾巴（已在调用方截断，这里兜底）
+    const fields: MiotDocParam[] = [];
+    for (const seg of body.split(/,(?![^\[\]]*\])/)) {
+        const fm = seg.trim().match(/^([\w$]+)(\??)\s*:\s*(.+)$/);
+        if (!fm) continue;
+        const name = fm[1]!;
+        if (SKIP_PARAMS.has(name)) continue;
+        const t = fm[3]!.trim();
+        const def = defaults?.[name];
+        fields.push({
+            name,
+            type: normalizeUnionType(t),
+            required: fm[2] !== '?' && def === undefined,
+            default: def ?? inferDefault(t),
+            desc: '',
+        });
+    }
+    return fields;
 }
 
 /** 解析数据类型：`Promise<MiotResult<HomeList>>` → HomeList */
@@ -195,6 +331,11 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         if (!declMatch) { i++; continue; }
 
         const fnName = declMatch[1]!;
+
+        // 函数签名（参数类型 → 参数集合，如 ctrHome(params: CtrHomeParams)）
+        let sigEnd = i;
+        while (sigEnd < lines.length && !lines[sigEnd].includes(')')) sigEnd++;
+        const signature = lines.slice(i, sigEnd + 1).join(' ').match(/\(([\s\S]*)\)\s*:/)?.[1] ?? '';
 
         // 向上找 /** ... */ 注释块
         let cEnd = i - 1;
@@ -298,7 +439,7 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
                         // 跳过非业务参数（options 子项）
                         if (SKIP_PARAMS.has(subName)) { subL++; continue; }
 
-                        params.push({ name: subName, type: subType, required: subRequired, default: subDefault, desc: subDesc });
+                        params.push({ name: subName, type: normalizeUnionType(subType), required: subRequired, default: subDefault, desc: subDesc });
                     }
 
                     subL++;
@@ -310,7 +451,21 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
             // 直接参数（过滤控制选项）
             if (SKIP_PARAMS.has(baseName)) continue;
             if (defaultVal === null) defaultVal = inferDefault(type);
-            params.push({ name: baseName, type, required, default: defaultVal, desc });
+            params.push({ name: baseName, type: normalizeUnionType(type), required, default: defaultVal, desc });
+        }
+
+        // 合并签名参数（数据源 2）：JSDoc 未覆盖的参数补充进来，同名参数以 JSDoc 为准
+        const sigParams = parseSignatureParams(signature);
+        if (sigParams.length) {
+            const known = new Set(params.map((p) => p.name));
+            const merged = [...params];
+            for (const sp of sigParams) {
+                if (known.has(sp.name)) continue;
+                merged.push(sp);
+                known.add(sp.name);
+            }
+            params.length = 0;
+            params.push(...merged);
         }
 
         // 提取 @returns（数据体类型，如 Promise<MiotResult<HomeList>> → HomeList；类型后可跟说明「家庭ID」）
@@ -343,11 +498,18 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
     return results;
 }
 
-export function parseMiotDocs(): MiotDocEntry[] {
+/**
+ * 解析全部 client/*.ts → 两级结构：文件名(module 去扩展名) → 该文件的方法数组
+ * （一级 = 文件名，二级 = 文件内容的方法集合）
+ */
+export function parseMiotDocs(): Record<string, MiotDocEntry[]> {
     const files = readdirSync(CLIENT_DIR).filter(f => f.endsWith('.ts'));
-    const all: MiotDocEntry[] = [];
-    for (const f of files) all.push(...parseClientFile(f));
-    return all;
+    const grouped: Record<string, MiotDocEntry[]> = {};
+    for (const f of files) {
+        const module = f.replace(/\.ts$/, '');
+        grouped[module] = parseClientFile(f);
+    }
+    return grouped;
 }
 
 export function miotDocsPlugin() {

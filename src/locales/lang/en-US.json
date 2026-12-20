@@ -214,7 +214,8 @@
     "detectedEnc": "Detected encryption",
     "requestResult": "Request decrypted",
     "responseResult": "Response decrypted",
-    "decryptResult": "Decrypted data"
+    "decryptResult": "Decrypted data",
+    "responseNeedRequest": "Response-only decryption needs the request body for key derivation; please fill in both"
   },
   "notifications": {
     "title": "Notifications",

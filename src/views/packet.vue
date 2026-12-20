@@ -93,14 +93,8 @@
             <NTabPane name="decrypt" :tab="t('packet.tabDecrypt')">
                 <NCard size="small">
                     <div class="space-y-3">
-                        <div>
-                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.requestLabel') }}</div>
-                            <NInput v-model:value="requestText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.requestPlaceholder')" />
-                        </div>
-                        <div>
-                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.responseLabel') }}</div>
-                            <NInput v-model:value="responseText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.responsePlaceholder')" />
-                        </div>
+                        手动抓包 /pass/serviceLogin?_json=true[&appName=com.xiaomi.smarthome]&sid=mijia&_locale=zh_CN 返回
+                        ssecurity
                         <div class="flex items-center gap-2">
                             <div class="flex-1">
                                 <div class="mb-1 text-xs text-gray-400">{{ t('packet.ssecurityLabel') }}</div>
@@ -109,12 +103,18 @@
                             <NButton size="small" secondary @click="fillSsecurity">{{ t('packet.fillSsecurity') }}</NButton>
                             <NButton type="primary" :loading="decrypting" @click="decryptCaptured">{{ t('packet.decrypt') }}</NButton>
                         </div>
+                        <div>
+                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.requestLabel') }}</div>
+                            <NInput v-model:value="requestText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.requestPlaceholder')" />
+                        </div>
+                        <div>
+                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.responseLabel') }}</div>
+                            <NInput v-model:value="responseText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.responsePlaceholder')" />
+                        </div>
                         <div v-if="detectedEnc" class="text-xs text-gray-400">
                             {{ t('packet.detectedEnc') }}：<NTag size="tiny" :type="detectedEnc === 'aes' ? 'info' : 'default'">
                                 {{ detectedEnc.toUpperCase() }}</NTag>
                         </div>
-                        手动抓包 /pass/serviceLogin?_json=true&appName=com.xiaomi.smarthome&sid=mijia&_locale=zh_CN 返回
-                        ssecurity
                     </div>
                 </NCard>
 
@@ -125,17 +125,14 @@
                         <div class="mb-2 text-xs font-semibold text-gray-500">{{ t('packet.requestResult') }}</div>
                         <div v-for="entry in requestEntries" :key="entry.key" class="mb-3">
                             <div class="mb-1 text-xs font-semibold text-gray-500">{{ entry.key }}</div>
-                            <pre v-if="entry.key === 'data' && requestDataJson" class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">
-                    {{ JSON.stringify(requestDataJson, null, 4) }}</pre>
-                            <pre v-else class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">
-                    {{ entry.value }}</pre>
+                            <pre v-if="entry.key === 'data' && requestDataJson" class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ JSON.stringify(requestDataJson, null, 4) }}</pre>
+                            <pre v-else class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ entry.value }}</pre>
                         </div>
                     </div>
 
                     <div v-if="responseDataText">
                         <div class="mb-2 text-xs font-semibold text-gray-500">{{ t('packet.responseResult') }}</div>
-                        <pre class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ responseDataText }}
-            </pre>
+                        <pre class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ responseDataText }}</pre>
                     </div>
                 </NCard>
             </NTabPane>
@@ -176,7 +173,7 @@ function resolveApiCall(entry: MiotDocEntry | null, data: unknown): Promise<unkn
 import { MIOT_DOCS } from 'virtual:miot-docs';
 import type { MiotDocEntry, MiotDocTypeField } from 'virtual:miot-docs';
 import { copyText } from '../utils/tools';
-
+console.log(MIOT_DOCS)
 // ============================================================
 // API 文档：一级节点手动排序，按 MODULE_ORDER 数组顺序渲染
 // ============================================================
@@ -186,18 +183,12 @@ const MODULE_ORDER = [
     'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
 ];
 
-/** 文档数据：按模块分组，按 MODULE_ORDER 排序 */
+/** 文档数据：两级（MODULE_ORDER 排序，未知模块沉底） */
 const docModules = computed(() => {
-    const byModule = new Map<string, MiotDocEntry[]>();
-    for (const entry of MIOT_DOCS) {
-        const list = byModule.get(entry.module) ?? [];
-        list.push(entry);
-        byModule.set(entry.module, list);
-    }
     const ordered = MODULE_ORDER
-        .filter(k => byModule.has(k))
-        .map(k => ({ key: k, functions: byModule.get(k)! }));
-    for (const [key, functions] of byModule) {
+        .filter(k => MIOT_DOCS[k])
+        .map(k => ({ key: k, functions: MIOT_DOCS[k]! }));
+    for (const [key, functions] of Object.entries(MIOT_DOCS)) {
         if (!MODULE_ORDER.includes(key)) ordered.push({ key, functions });
     }
     return ordered;
@@ -222,17 +213,17 @@ const activeFn = ref<MiotDocEntry | null>(null);
 /** 参数表列（接口调试 / 文档共用） */
 const { t } = useI18n();
 const paramColumns = [
-    { title: t('packet.paramName'), key: 'name', width: 240 },
-    { title: t('packet.paramType'), key: 'type', width: 100, render: (row: { type: string }) => row.type || '-' },
+    { title: t('packet.paramName'), key: 'name', minWidth: 120 },
+    { title: t('packet.paramType'), key: 'type', minWidth: 120, render: (row: { type: string }) => h(NTag, { bordered: false }, { default: () => row.type || '-' }) },
     {
         title: t('packet.paramRequired'),
         key: 'required',
-        width: 90,
+        minWidth: 60,
         render: (row: { required: boolean }) =>
-            h(NTag, { size: 'tiny', type: row.required ? 'error' : 'default' }, { default: () => (row.required ? t('packet.yes') : t('packet.no')) }),
+            h(NTag, { bordered: !row.required, type: row.required ? 'error' : 'default' }, { default: () => (row.required ? t('packet.yes') : t('packet.no')) }),
     },
-    { title: t('packet.paramDefault'), key: 'default', width: 140, render: (row: { default: string | null }) => row.default ?? '' },
-    { title: t('packet.paramDesc'), key: 'desc' },
+    { title: t('packet.paramDefault'), key: 'default', minWidth: 80, render: (row: { default: string | null }) => row.default ?? '' },
+    { title: t('packet.paramDesc'), key: 'desc', minWidth: 240 },
 ];
 const docParamColumns = paramColumns;
 
@@ -426,7 +417,6 @@ async function sendRequest() {
 const tab = ref('send');
 const requestText = ref('');
 const responseText = ref('');
-const capturedSsecurity = ref('');
 const decrypting = ref(false);
 const detectedEnc = ref<'rc4' | 'aes' | null>(null);
 const requestEntries = ref<Array<{ key: string; value: string }>>([]);
@@ -438,7 +428,21 @@ const requestDataJson = computed<unknown | null>(() => {
 const responseDataText = ref('');
 
 function fillSsecurity() {
+    // 降级源：authStore session.credential（未登录时为空）
     capturedSsecurity.value = String((auth.credential as { ssecurity?: string }).ssecurity ?? '');
+}
+
+/**
+ * ssecurity 初始化（页面刷新时执行）：
+ *   1) .env.development.local 配置了 VITE_DEBUG_SSECURITY → 直接读取（Vite 已烘焙进 import.meta.env）；
+ *   2) 未配置 → 降级取 authStore session.credential.ssecurity；
+ *   3) 未登录 → 留空（decryptCaptured 时再兜底取 session）。
+ */
+const capturedSsecurity = ref('');
+if (import.meta.env.VITE_DEBUG_SSECURITY) {
+    capturedSsecurity.value = String(import.meta.env.VITE_DEBUG_SSECURITY);
+} else {
+    fillSsecurity();
 }
 
 function parseFormParams(raw: string): Record<string, string> {
@@ -471,19 +475,33 @@ async function decryptCaptured() {
     responseDataText.value = '';
     detectedEnc.value = null;
     try {
-        const params = parseFormParams(requestText.value);
-        if (!params._nonce) throw new Error('请求内容中未解析到 _nonce，请确认粘贴的是完整请求 body');
-        const ssecurity = capturedSsecurity.value || String((auth.credential as { ssecurity?: string }).ssecurity ?? '');
-        if (!ssecurity) throw new Error('缺少 ssecurity（请先登录，或手动粘贴）');
+        const hasRequest = !!requestText.value.trim();
+        const hasResponse = !!responseText.value.trim();
+        if (!hasRequest && !hasResponse) throw new Error('请至少填写请求内容或返回内容');
 
-        detectedEnc.value = detectEnc(params);
-        // 1) 请求解密（业务参数）
-        const out = await decryptMiotParams(params, ssecurity);
-        requestEntries.value = Object.entries(out).map(([key, value]) => ({ key, value }));
-        requestDataText.value = out.data ?? '';
+        // 请求解密：需要从请求 body 中提取 _nonce 派生密钥；只填请求时仅解密请求
+        if (hasRequest) {
+            const params = parseFormParams(requestText.value);
+            if (!params._nonce) throw new Error('请求内容中未解析到 _nonce，请确认粘贴的是完整请求 body');
+            const ssecurity = capturedSsecurity.value || String((auth.credential as { ssecurity?: string }).ssecurity ?? '');
+            if (!ssecurity) throw new Error('缺少 ssecurity（请先登录，或手动粘贴）');
 
-        // 2) 返回解密（单密文，密钥与请求同源）
-        if (responseText.value.trim()) {
+            detectedEnc.value = detectEnc(params);
+            const out = await decryptMiotParams(params, ssecurity);
+            if (!(out.data !== undefined)) out.data = '';
+            requestEntries.value = Object.entries(out).map(([key, value]) => ({ key, value }));
+            requestDataText.value = out.data ?? '';
+        }
+
+        // 返回解密：密钥与请求同源（sn = signNonce(ssecurity, _nonce)）；仅填返回时无法派生密钥，提示用户
+        if (hasResponse) {
+            if (!hasRequest) {
+                msg.warning(t('packet.responseNeedRequest'));
+                decrypting.value = false;
+                return;
+            }
+            const params = parseFormParams(requestText.value);
+            const ssecurity = capturedSsecurity.value || String((auth.credential as { ssecurity?: string }).ssecurity ?? '');
             const ctx = buildCtx(params, ssecurity);
             const content = await parseMiotContent<unknown>(responseText.value.trim(), ctx);
             responseDataText.value = typeof content === 'string' ? content : JSON.stringify(content, null, 4);

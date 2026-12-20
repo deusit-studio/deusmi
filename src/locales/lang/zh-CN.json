@@ -214,7 +214,8 @@
     "detectedEnc": "自动识别加密",
     "requestResult": "请求解密结果",
     "responseResult": "返回解密结果",
-    "decryptResult": "解密结果"
+    "decryptResult": "解密结果",
+    "responseNeedRequest": "仅填写返回内容时无法派生密钥，请同时填写请求内容"
   },
   "notifications": {
     "title": "通知",
