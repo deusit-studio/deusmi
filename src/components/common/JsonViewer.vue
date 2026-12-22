@@ -35,9 +35,14 @@ export default defineComponent({
         copiedToast: { type: String, default: '复制成功' },
         /** 复制对象时 JSON.stringify 的缩进空格数（默认 4） */
         copyIndent: { type: Number, default: 4 },
+        /** 复制按钮颜色（未传则取主题 store 的 currentColor，随主题切换） */
+        copyColor: { type: String, default: '' },
     },
     setup(props) {
         const themeStore = useThemeStore();
+console.log(themeStore.themeOverrides)
+        /** 按钮颜色：传入优先，未传跟随主题 store currentColor */
+        const buttonColor = computed(() => props.copyColor || themeStore.currentColor);
 
         /** 已复制状态（成功 2s 后复位，按钮文案随之切换，同上游） */
         const copied = ref(false);
@@ -149,6 +154,7 @@ export default defineComponent({
                 root.push(
                     h('span', {
                         class: { 'jv-button': true, copied: copied.value },
+                        style: { color: buttonColor.value },
                         onClick: onCopy,
                     }, copied.value ? props.copiedLabel : props.copyLabel),
                 );
@@ -271,19 +277,17 @@ export default defineComponent({
     margin-left: 25px;
 }
 
-/* 复制按钮 */
+/* 复制按钮：颜色由内联 style（prop color / 主题 store currentColor）控制 */
 .jv-button {
     position: absolute;
     top: 10px;
     right: 10px;
     cursor: pointer;
     font-size: 11px;
-    color: #49b3ff;
     z-index: 5;
 }
 /* 复制成功后：文字变淡且不可再点 */
 .jv-button.copied {
-    color: #49b3ff;
     opacity: 0.4;
     cursor: default;
 }

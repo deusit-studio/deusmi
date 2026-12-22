@@ -6,7 +6,7 @@ export interface AccentPreset {
 }
 
 export const ACCENT_PRESETS: AccentPreset[] = [
-  { id: 'green', label: '极客绿', color: '#18a058' },
+  { id: 'green', label: '极客绿', color: '#63e2b7' },
   { id: 'blue', label: '深海蓝', color: '#2080f0' },
   { id: 'purple', label: '电光紫', color: '#7c3aed' },
   { id: 'orange', label: '落日橙', color: '#f0883a' },

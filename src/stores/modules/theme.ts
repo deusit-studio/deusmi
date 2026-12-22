@@ -27,32 +27,39 @@ export const useThemeStore = defineStore('theme', {
     }),
 
     getters: {
+        /** 是否暗色：auto 模式跟随系统（systemDark），手动模式取 mode */
         isDark(state): boolean {
             return state.mode === 'auto' ? state.systemDark : state.mode === 'dark';
         },
 
+        /** 当前强调色 hex：custom 直接取自定义色，preset 取预设（id 无效回退默认色） */
         currentColor(state): string {
             if (state.accent.type === 'custom') return state.accent.color;
             return getAccent(state.accent.id)?.color ?? DEFAULT_ACCENT.color;
         },
 
+        /** 预设主题的完整 AccentTheme（供 colorToOverrides 用）；custom 时无预设主题 → null */
         accentTheme(state): AccentTheme | null {
             if (state.accent.type === 'custom') return null;
             return getAccent(state.accent.id) ?? null;
         },
 
+        /** 强调色选择器的激活项 id（custom 选色时显示「自定义」） */
         activeId(state): string {
             return state.accent.type === 'custom' ? 'custom' : state.accent.id;
         },
 
+        /** 是否正在使用自定义强调色（custom 分支） */
         isCustom(state): boolean {
             return state.accent.type === 'custom';
         },
 
+        /** naive-ui 主题：暗色 → darkTheme，亮色 → undefined（走 naive 默认） */
         naiveTheme(): typeof darkTheme | undefined {
             return this.isDark ? darkTheme : undefined;
         },
 
+        /** naive-ui 主题覆盖：由当前强调色 + 明暗派生（primaryColor/primaryColorHover/primaryColorPressed/primaryColorSuppl） */
         themeOverrides(): ReturnType<typeof colorToOverrides> {
             return colorToOverrides(this.currentColor, this.isDark);
         },

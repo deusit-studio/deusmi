@@ -53,7 +53,7 @@
                             </div>
                         </template>
                         <template #header-extra>
-                            <NButton type="success" text @click="onCopyResult">{{ copied ? t('packet.copied') : t('packet.copyJson') }}</NButton>
+                            <NButton :color="themeStore.currentColor" :class="{ 'pkt-copied': copied }" text @click="onCopyResult">{{ copied ? t('packet.copied') : t('packet.copyJson') }}</NButton>
                         </template>
                         <JsonViewer :raw="resultText" :expandDepth="2" :copyable="false"/>
                     </NCard>
@@ -101,12 +101,12 @@
                     <div class="space-y-3">
                         手动抓包 /pass/serviceLogin?_json=true[&appName=com.xiaomi.smarthome]&sid=mijia&_locale=zh_CN 返回
                         ssecurity
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-end gap-2">
                             <div class="flex-1">
                                 <div class="mb-1 text-xs text-gray-400">{{ t('packet.ssecurityLabel') }}</div>
                                 <NInput v-model:value="capturedSsecurity" placeholder="ssecurity（登录后自动填充）" />
                             </div>
-                            <NButton size="small" secondary @click="fillSsecurity">{{ t('packet.fillSsecurity') }}</NButton>
+                            <NButton secondary @click="fillSsecurity">{{ t('packet.fillSsecurity') }}</NButton>
                             <NButton type="primary" :loading="decrypting" @click="decryptCaptured">{{ t('packet.decrypt') }}</NButton>
                         </div>
                         <div>
@@ -124,22 +124,18 @@
                     </div>
                 </NCard>
 
-                <NCard v-if="requestEntries.length || requestDataText || responseDataText" size="small" class="mt-3">
-                    <template #header>{{ t('packet.decryptResult') }}</template>
-
-                    <div v-if="requestEntries.length" class="mb-4">
-                        <div class="mb-2 text-xs font-semibold text-gray-500">{{ t('packet.requestResult') }}</div>
-                        <div v-for="entry in requestEntries" :key="entry.key" class="mb-3">
-                            <div class="mb-1 text-xs font-semibold text-gray-500">{{ entry.key }}</div>
-                            <pre v-if="entry.key === 'data' && requestDataJson" class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ JSON.stringify(requestDataJson, null, 4) }}</pre>
-                            <pre v-else class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ entry.value }}</pre>
-                        </div>
+                <!-- 请求解密结果：各参数一项，data 条目为解密后的 JSON 体 -->
+                <NCard v-if="requestEntries.length" size="small" class="mt-3">
+                    <template #header>{{ t('packet.requestResult') }}</template>
+                    <div v-for="entry in requestEntries" :key="entry.key" class="mb-3 last:mb-0">
+                        <JsonViewer :raw="entry.value" :expand-depth="2" v-if="entry.key=='data'" />
                     </div>
+                </NCard>
 
-                    <div v-if="responseDataText">
-                        <div class="mb-2 text-xs font-semibold text-gray-500">{{ t('packet.responseResult') }}</div>
-                        <pre class="max-h-96 overflow-auto rounded bg-gray-50 p-2 text-xs dark:bg-black/20">{{ responseDataText }}</pre>
-                    </div>
+                <!-- 返回解密结果：与请求结果拆卡，中间留白便于对比 -->
+                <NCard v-if="responseDataText" size="small" class="mt-3">
+                    <template #header>{{ t('packet.responseResult') }}</template>
+                    <JsonViewer :raw="responseDataText" :expand-depth="2" />
                 </NCard>
             </NTabPane>
         </NTabs>
@@ -154,6 +150,7 @@ import { h } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useAuthStore } from '../stores/modules/auth.ts';
 import { useHomeStore } from '../stores/modules/home.ts';
+import { useThemeStore } from '../stores/modules/theme.ts';
 import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
 
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
@@ -297,6 +294,7 @@ function onDocMenuSelect(key: string) {
 
 const auth = useAuthStore();
 const homeStore = useHomeStore();
+const themeStore = useThemeStore();
 // 复用离散 API（window.$message）：本项目未挂 NMessageProvider，useMessage() 会抛错
 const msg = window.$message;
 
@@ -454,11 +452,6 @@ const responseText = ref('');
 const decrypting = ref(false);
 const detectedEnc = ref<'rc4' | 'aes' | null>(null);
 const requestEntries = ref<Array<{ key: string; value: string }>>([]);
-const requestDataText = ref('');
-const requestDataJson = computed<unknown | null>(() => {
-    if (!requestDataText.value) return null;
-    try { return JSON.parse(requestDataText.value); } catch { return null; }
-});
 const responseDataText = ref('');
 
 function fillSsecurity() {
@@ -473,7 +466,6 @@ function fillSsecurity() {
  *   3) 未登录 → 留空（decryptCaptured 时再兜底取 session）。
  */
 const capturedSsecurity = ref('');
-console.log(import.meta.env)
 if (import.meta.env.VITE_DEBUG_SSECURITY) {
     capturedSsecurity.value = String(import.meta.env.VITE_DEBUG_SSECURITY);
 } else {
@@ -506,7 +498,6 @@ async function decryptCaptured() {
     if (!auth.isLoggedIn) { auth.requestLogin(); return; }
     decrypting.value = true;
     requestEntries.value = [];
-    requestDataText.value = '';
     responseDataText.value = '';
     detectedEnc.value = null;
     try {
@@ -525,7 +516,6 @@ async function decryptCaptured() {
             const out = await decryptMiotParams(params, ssecurity);
             if (!(out.data !== undefined)) out.data = '';
             requestEntries.value = Object.entries(out).map(([key, value]) => ({ key, value }));
-            requestDataText.value = out.data ?? '';
         }
 
         // 返回解密：密钥与请求同源（sn = signNonce(ssecurity, _nonce)）；仅填返回时无法派生密钥，提示用户
@@ -558,3 +548,11 @@ if (docModules.value.length) {
     prefillDefaults(); // 初始选中即预填默认参数
 }
 </script>
+
+<style>
+/* 复制成功态：颜色不变，纯 CSS 降透明度（同 JsonViewer .jv-button.copied 手法） */
+.pkt-copied {
+    opacity: 0.4;
+    cursor: default;
+}
+</style>
