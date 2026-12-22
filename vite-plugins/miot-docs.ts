@@ -545,7 +545,8 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         // 提取 @returns（数据体类型，如 Promise<MiotResult<HomeList>> → HomeList；类型后可跟说明「家庭ID」）
         const returnsMatch = commentRaw.match(/\*\s*@returns\s+`([^`]+)`\s*([^*\n]*)/);
         const returns = returnsMatch?.[1] ?? '';
-        const returnsDesc = (returnsMatch?.[2] ?? '').replace(/^[（(-\s]+/, '').trim();
+        // 说明位首尾括号都剥（「（家庭 id）」→「家庭 id」，避免伪字段名带孤立括号）
+        const returnsDesc = (returnsMatch?.[2] ?? '').replace(/^[（(-\s]+/, '').replace(/[）)\s]+$/, '').trim();
         const returnsType = returns ? parseDataType(returns) : null;
         // 剥掉数组尾巴（X[] → X），按元素 interface 解析字段（数组返回的元素即该类型）
         const baseType = returnsType?.replace(/\[\]+$/, '') ?? null;
@@ -555,10 +556,30 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         const returnsFields = isArrayReturn && (elementFields.length || baseType)
             ? [{ name: '数组', type: returnsType, desc: '返回数组格式，下方为单个元素的字段结构', pseudo: true, children: elementFields }]
             : elementFields;
-        // 标量返回（如 number=家庭id）：无可解析字段，有说明时合成一行伪字段（pseudo 标记，UI 用 tag 区分），让文档区展示
-        const finalReturnsFields = returnsFields.length
-            ? returnsFields
-            : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', pseudo: true, children: [] }] : []);
+        // @returns 后的子字段行（- {string} share_key - desc）：手动声明返回字段，无 interface 也能展示（object 等类型）
+        const returnsInlineFields: MiotDocTypeField[] = [];
+        const returnsLineIdx = commentLines.findIndex(l => /^\*\s*@returns\b/.test(l.trim()));
+        if (returnsLineIdx >= 0) {
+            const subRe = /^\*\s*-\s*\{([^}]+)\}\s*(\[[^\]]+\]|[\w.$]+)\s*-\s*(.+)/;
+            for (let subL = returnsLineIdx + 1; subL < commentLines.length; subL++) {
+                const subLine = commentLines[subL]!.trim();
+                if (!subLine || subLine === '*/' || subLine === '*') break;
+                if (subLine.startsWith('*@') || subLine.startsWith('* @')) break;
+                const subMatch = subLine.match(subRe);
+                if (subMatch) {
+                    const subName = subMatch[2]!.split('.').pop()!;
+                    if (!SKIP_PARAMS.has(subName)) {
+                        returnsInlineFields.push({ name: subName, type: normalizeUnionType(subMatch[1]!.trim()), desc: subMatch[3]!.trim(), children: [] });
+                    }
+                }
+            }
+        }
+        // 优先级：手动子字段行 > interface 解析字段 > 标量伪字段
+        const finalReturnsFields = returnsInlineFields.length
+            ? returnsInlineFields
+            : (returnsFields.length
+                ? returnsFields
+                : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', pseudo: true, children: [] }] : []));
 
         results.push({
             title,

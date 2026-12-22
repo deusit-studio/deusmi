@@ -153,6 +153,7 @@ import JsonViewer from '../components/common/JsonViewer.vue';
 import { h } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useAuthStore } from '../stores/modules/auth.ts';
+import { useHomeStore } from '../stores/modules/home.ts';
 import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
 
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
@@ -295,6 +296,7 @@ function onDocMenuSelect(key: string) {
 }
 
 const auth = useAuthStore();
+const homeStore = useHomeStore();
 // 复用离散 API（window.$message）：本项目未挂 NMessageProvider，useMessage() 会抛错
 const msg = window.$message;
 
@@ -316,7 +318,7 @@ const renderGroupOption: SelectRenderOption = ({ node, option }) => {
     const opt = option as { label: string; title?: string };
     const lines: VNode[] = [h('div', null, opt.label)];
     if (opt.title) lines.push(h(NText, { depth: 3, tag: 'div', style: { fontSize: '12px' } }, { default: () => opt.title }));
-    return h('div', { ...(node.props as Record<string, unknown>), style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start' } }, lines);
+    return h('div', { ...(node.props as Record<string, unknown>), style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '4px', paddingBottom: '4px' } }, lines);
 };
 
 const selectedGroup = ref(docModules.value[0]?.fileName ?? CUSTOM_GROUP);
@@ -358,13 +360,21 @@ function parseDefault(raw: string): unknown {
     return raw;
 }
 
-/** 选中接口 → 把默认值预填进请求 data JSON（= 后无默认值的参数提交 ''） */
+/** 预填时特殊字段的动态默认值：home_id → 当前家庭；owner_uid / owner_id / home_owner → 当前登录用户 */
+function dynamicDefault(name: string): unknown {
+    if (name === 'home_id') return Number(homeStore.currentHomeId) ?? '';
+    if (name === 'owner_uid' || name === 'owner_id' || name === 'home_owner') return getMiotClient().userId;
+    return undefined;
+}
+
+/** 选中接口 → 把默认值预填进请求 data JSON（动态默认值 > 注释静态默认值 > ''） */
 function prefillDefaults() {
     const endpoint = selectedEndpoint.value;
     if (!endpoint?.params?.length) { dataText.value = '{}'; return; }
     const obj: Record<string, unknown> = {};
     for (const p of endpoint.params) {
-        obj[p.name] = p.default ? parseDefault(p.default) : '';
+        const dyn = dynamicDefault(p.name);
+        obj[p.name] = dyn !== undefined ? dyn : (p.default ? parseDefault(p.default) : '');
     }
     dataText.value = JSON.stringify(obj, null, 4);
 }
@@ -379,16 +389,28 @@ function onCopyResult() {
     });
 }
 
+/** 切换接口 / 分组：清空上次请求的结果区（返回数据 + 状态标记） */
+function resetResult() {
+    resultText.value = '';
+    ok.value = null;
+    elapsedMs.value = null;
+    copied.value = false;
+}
+
 function onGroupChange(group: string) {
     selectedGroup.value = group;
+    resetResult();
     if (group !== CUSTOM_GROUP) {
         selectedFn.value = currentEndpoints.value[0]?.name ?? '';
         prefillDefaults();
+    } else {
+        dataText.value = '{}';
     }
 }
 
 function onEndpointChange(name: string) {
     selectedFn.value = name;
+    resetResult();
     prefillDefaults();
 }
 
