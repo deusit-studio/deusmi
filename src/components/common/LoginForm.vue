@@ -150,7 +150,7 @@ const emit = defineEmits<{ (e: 'success'): void; (e: 'dismiss'): void }>();
 
 const activeTab = ref<'qr' | 'password'>('qr');
 // 账号来源统一走 setting store 的 accounts（active 为 true 即当前登录账号）
-// 调试账号从 .env.development.local 注入（不入仓库），缺省回退
+// 调试账号从 .env.local 注入（不入仓库），缺省回退
 const username = ref(setting.currentAccount?.username ?? import.meta.env.VITE_DEBUG_USERNAME ?? '');
 const password = ref(import.meta.env.VITE_DEBUG_PASSWORD ?? '');
 

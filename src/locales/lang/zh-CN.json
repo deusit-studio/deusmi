@@ -180,7 +180,6 @@
     "tabSend": "接口调试",
     "tabDecrypt": "抓包解密",
     "custom": "自定义",
-    "pathTip": "路径需以 / 开头",
     "copied": "已复制",
     "copyJson": "复制 JSON",
     "copyMethodTip": "点击复制方法名",

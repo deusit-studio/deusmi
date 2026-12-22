@@ -13,8 +13,12 @@
                     <NCard size="small">
                         <div class="space-y-3">
                             <div class="flex items-center gap-2">
-                                <NSelect v-model:value="selectedGroup" :options="groupOptions" style="width: 180px" @update:value="onGroupChange" />
-                                <NSelect v-if="!isCustom" v-model:value="selectedFn" :options="endpointOptions" filterable @update:value="onEndpointChange" />
+                                <NSelect v-model:value="selectedGroup" :options="groupOptions" :render-option="renderGroupOption" style="width: 180px" @update:value="onGroupChange" />
+                                <NSelect v-if="!isCustom" v-model:value="selectedFn" v-model:show="selectedShow" :options="endpointOptions" filterable @update:value="onEndpointChange">
+                                    <template v-if="selectedShow" #arrow>
+                                        <span class="i-line-md:search-twotone"></span>
+                                    </template>
+                                </NSelect>
                                 <NInput v-else v-model:value="customPath" placeholder="/v2/home/xxx" />
                             </div>
                             <!-- 接口描述 -->
@@ -25,6 +29,7 @@
                                 </div>
                                 <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.endpoint">{{ selectedEndpoint?.endpoint }}</div>
                                 <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.description">{{ selectedEndpoint?.description }}</div>
+                                <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.content">{{ selectedEndpoint?.content }}</div>
                             </NAlert>
                             <!-- 参数表（选中接口的 data 参数说明） -->
                             <NDataTable :columns="paramColumns" :data="selectedParams" size="small"/>
@@ -69,14 +74,15 @@
                                 <h3 class="text-lg font-semibold">{{ activeFn.title }}</h3>
                                 <NTag size="small" round>{{ activeFn.name }}</NTag>
                             </div>
-                            <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.description }}</p>
+                            <p v-if="activeFn.description" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.description }}</p>
+                            <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.content }}</p>
                             <div v-if="activeFn.endpoint">
                                 <span class="text-xs text-gray-400">端点</span>
                                 <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.endpoint }}</code>
                             </div>
                             <NDataTable v-if="activeFn.params?.length" :columns="docParamColumns" :data="activeFn.params" :bordered="false" size="small" />
                             <div v-if="activeFn.returns">
-                                <span class="text-xs text-gray-400">Returns</span>
+                                <span class="text-xs text-gray-400">返回</span>
                                 <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.returns }}</code>
                             </div>
                             <!-- 返回字段详情（嵌套对象可展开下钻） -->
@@ -141,55 +147,49 @@
 </template>
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NMenu, NAlert } from 'naive-ui';
+import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NMenu, NAlert, NText } from 'naive-ui';
+import type { SelectRenderOption } from 'naive-ui';
 import JsonViewer from '../components/common/JsonViewer.vue';
 import { h } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useAuthStore } from '../stores/modules/auth.ts';
 import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
 
-/** client 上有对应方法的模块（与 getMiotClient() 的子模块一一对应） */
-const API_MODULES = new Set([
-    'homeroom', 'home', 'device', 'smh', 'scene',
-    'user', 'camera', 'share', 'product', 'group',
+/** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
+const API_MODULES = [
+    'homeroom', 'device', 'home', 'smh', 'scene',
+    'auth', 'user', 'camera', 'share', 'product', 'group',
     'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
-]);
+];
 
 /**
  * 调试请求路由：选中方法在 client 上有封装 → 调用 getMiotClient().<module>.<name>(data)
  *（走封装方法：自带参数校验/缓存/降级逻辑）；否则回退原始 miotPost 直发。
+ * 模块清单与文档侧共用 API_MODULES（client 子模块与文档模块一一对应）。
+ * @param fallbackPath - 自定义路径组（selectedEndpoint 为 null 时）直发用的路径
  */
-function resolveApiCall(entry: MiotDocEntry | null, data: unknown): Promise<unknown> {
-    const path = entry?.endpoint ?? '';
-    if (entry && API_MODULES.has(entry.module)) {
+function resolveApiCall(entry: MiotDocEntry | null, data: unknown, fallbackPath = ''): Promise<unknown> {
+    if (entry && API_MODULES.includes(entry.module)) {
         const mod = (getMiotClient() as unknown as Record<string, Record<string, unknown>>)[entry.module];
-        console.log(entry)
         const fn = mod?.[entry.name] as ((d: unknown) => Promise<unknown>) | undefined;
-            console.log(fn)
         if (typeof fn === 'function') return fn(data);
     }
+    const path = entry?.endpoint ?? fallbackPath;
     return miotPost(path, data, { enc: encMethod.value, cache: false, dedupe: false });
 }
 import { MIOT_DOCS } from 'virtual:miot-docs';
-import type { MiotDocEntry, MiotDocTypeField } from 'virtual:miot-docs';
+import type { MiotDocEntry, MiotDocModule, MiotDocTypeField } from 'virtual:miot-docs';
 import { copyText } from '../utils/tools';
-console.log(MIOT_DOCS)
-// ============================================================
-// API 文档：一级节点手动排序，按 MODULE_ORDER 数组顺序渲染
-// ============================================================
-const MODULE_ORDER = [
-    'homeroom', 'device', 'home', 'smh', 'scene',
-    'user', 'camera', 'share', 'product', 'group',
-    'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
-];
 
-/** 文档数据：两级（MODULE_ORDER 排序，未知模块沉底） */
-const docModules = computed(() => {
-    const ordered = MODULE_ORDER
-        .filter(k => MIOT_DOCS[k])
-        .map(k => ({ key: k, functions: MIOT_DOCS[k]! }));
-    for (const [key, functions] of Object.entries(MIOT_DOCS)) {
-        if (!MODULE_ORDER.includes(key)) ordered.push({ key, functions });
+/** 文档数据：两级（API_MODULES 排序，未知模块沉底）；MIOT_DOCS 为 fileName 键表，O(1) 取模块 */
+const docModules = computed<MiotDocModule[]>(() => {
+    const ordered: MiotDocModule[] = [];
+    for (const k of API_MODULES) {
+        const m = MIOT_DOCS[k];
+        if (m) ordered.push(m); // 展示顺序由 API_MODULES 负责
+    }
+    for (const m of Object.values(MIOT_DOCS)) {
+        if (!API_MODULES.includes(m.fileName)) ordered.push(m); // 未知模块沉底
     }
     return ordered;
 });
@@ -198,9 +198,9 @@ const docModules = computed(() => {
 const docMenuOptions = computed(() =>
     docModules.value.map(mod => ({
         type: 'group',
-        label: mod.key,
-        key: `group-${mod.key}`,
-        children: mod.functions.map(fn => ({
+        label: mod.fileName,
+        key: `group-${mod.fileName}`,
+        children: mod.modules.map(fn => ({
             label: fn.title,
             key: fn.name,
         })),
@@ -227,10 +227,17 @@ const paramColumns = [
 ];
 const docParamColumns = paramColumns;
 
-/** 数据体字段表列 */
+/** 数据体字段表列（伪字段：字段名用 NTag 包装区分） */
 const typeFieldColumns = [
-    // name 不设固定宽度：按内容自动撑开
-    { title: t('packet.fieldName'), key: 'name', width: 240 },
+    {
+        title: t('packet.fieldName'),
+        key: 'name',
+        width: 240,
+        render: (row: MiotDocTypeField) =>
+            row.pseudo
+                ? h(NTag, { size: 'small', bordered: false }, { default: () => row.name })
+                : (row.name || '-'),
+    },
     { title: t('packet.fieldType'), key: 'type', width: 180 },
     { title: t('packet.fieldDesc'), key: 'desc' },
 ];
@@ -278,7 +285,7 @@ function typeExpandedRowRender(row: MiotDocTypeField & { key: string; children: 
 
 function onDocMenuSelect(key: string) {
     for (const mod of docModules.value) {
-        const fn = mod.functions.find(f => f.name === key);
+        const fn = mod.modules.find(f => f.name === key);
         if (fn) {
             activeFn.value = fn;
             expandedRowKeys.value = []; // 切换方法时重置展开状态
@@ -296,17 +303,27 @@ const msg = window.$message;
 // ============================================================
 const CUSTOM_GROUP = '__custom__';
 
-// 第一级：文件分组 + 自定义
+// 第一级：文件分组 + 自定义（title 为模块中文名，renderGroupLabel 下拉两行展示用）
 const groupOptions = computed(() => [
-    ...docModules.value.map(m => ({ label: m.key, value: m.key })),
-    { label: t('packet.custom'), value: CUSTOM_GROUP },
+    ...docModules.value.map(m => ({ label: m.fileName, value: m.fileName, title: m.title })),
+    { label: t('packet.custom'), value: CUSTOM_GROUP, title: '' },
 ]);
 
-const selectedGroup = ref(docModules.value[0]?.key ?? CUSTOM_GROUP);
+/** 第一级下拉两行展示（官方 render-option 写法）：上行文件名（key），下行模块中文名（无 title 不渲染第二行）；仅作用于下拉列表项，选中态仍走默认 label
+ *  注意：render-option 的返回值整体替换选项行 div（带 onClick 的那个），必须把 node 上的
+ *  事件 attrs（onClick/onMouseenter 等）透传回来，否则点击选不中 */
+const renderGroupOption: SelectRenderOption = ({ node, option }) => {
+    const opt = option as { label: string; title?: string };
+    const lines: VNode[] = [h('div', null, opt.label)];
+    if (opt.title) lines.push(h(NText, { depth: 3, tag: 'div', style: { fontSize: '12px' } }, { default: () => opt.title }));
+    return h('div', { ...(node.props as Record<string, unknown>), style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start' } }, lines);
+};
+
+const selectedGroup = ref(docModules.value[0]?.fileName ?? CUSTOM_GROUP);
 
 // 第二级：当前分组的接口（从 MIOT_DOCS 派生，自定义组 → 路径输入框）
 const currentEndpoints = computed(() =>
-    docModules.value.find(m => m.key === selectedGroup.value)?.functions ?? [],
+    docModules.value.find(m => m.fileName === selectedGroup.value)?.modules ?? [],
 );
 const endpointOptions = computed(() =>
     currentEndpoints.value.map(fn => ({ label: fn.title, value: fn.name })),
@@ -315,6 +332,7 @@ const isCustom = computed(() => selectedGroup.value === CUSTOM_GROUP);
 
 /** 选中的方法名（同一端点多方法共用时以 name 区分，避免 select 重复 key） */
 const selectedFn = ref(currentEndpoints.value[0]?.name ?? '');
+const selectedShow = ref(false);
 const customPath = ref('/');
 const dataText = ref('{}');
 const encMethod = ref<'aes' | 'rc4'>('aes');
@@ -351,11 +369,6 @@ function prefillDefaults() {
     dataText.value = JSON.stringify(obj, null, 4);
 }
 
-function effectivePath(): string {
-    if (isCustom.value) return customPath.value.trim();
-    return selectedEndpoint.value?.endpoint ?? '';
-}
-
 /** 复制结果 JSON：成功后按钮显示“已复制”，3s 后复位 */
 function onCopyResult() {
     if (copied.value) return; // 复制成功展示中，忽略重复点击
@@ -389,15 +402,14 @@ function currentData(): unknown {
 
 async function sendRequest() {
     if (!auth.isLoggedIn) { auth.requestLogin(); return; }
-    const path = effectivePath();
-    if (!path.startsWith('/')) { msg.warning(t('packet.pathTip')); return; }
     sending.value = true;
     resultText.value = '';
     ok.value = null;
     const t0 = performance.now();
     try {
-        // 优先走 client 封装方法（getMiotClient().homeroom.addHome(...)），无封装则原始直发
-        const json = (await resolveApiCall(selectedEndpoint.value, currentData())) as { code?: number; result?: unknown };
+        // 优先走 client 封装方法（getMiotClient().homeroom.addHome(...)），无封装则原始直发；
+        // 自定义组 selectedEndpoint 为 null，用 customPath 作为直发路径
+        const json = (await resolveApiCall(selectedEndpoint.value, currentData(), isCustom.value ? customPath.value.trim() : '')) as { code?: number; result?: unknown };
         elapsedMs.value = Math.round(performance.now() - t0);
         ok.value = (json.code ?? 0) === 0;
         resultText.value = JSON.stringify(json, null, 4);
@@ -434,11 +446,12 @@ function fillSsecurity() {
 
 /**
  * ssecurity 初始化（页面刷新时执行）：
- *   1) .env.development.local 配置了 VITE_DEBUG_SSECURITY → 直接读取（Vite 已烘焙进 import.meta.env）；
+ *   1) .env.local 配置了 VITE_DEBUG_SSECURITY → 直接读取；
  *   2) 未配置 → 降级取 authStore session.credential.ssecurity；
  *   3) 未登录 → 留空（decryptCaptured 时再兜底取 session）。
  */
 const capturedSsecurity = ref('');
+console.log(import.meta.env)
 if (import.meta.env.VITE_DEBUG_SSECURITY) {
     capturedSsecurity.value = String(import.meta.env.VITE_DEBUG_SSECURITY);
 } else {
@@ -519,7 +532,7 @@ const notLoggedIn = computed(() => !auth.isLoggedIn);
 
 /** 默认选中第一个模块的第一个方法（必须放在所有声明之后，避免 TDZ） */
 if (docModules.value.length) {
-    activeFn.value = docModules.value[0]!.functions[0] ?? null;
+    activeFn.value = docModules.value[0]!.modules[0] ?? null;
     prefillDefaults(); // 初始选中即预填默认参数
 }
 </script>

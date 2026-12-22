@@ -20,8 +20,12 @@ export interface MiotDocTypeField {
     name: string;
     type: string;
     desc: string;
-    /** 注释里写的默认值（约定：`@default x` 或 `（默认 x）` 括号式），签名参数解析优先取它 */
+    /** 伪字段：标量返回（如 number=家庭id）由 returnsDesc 合成的占位字段；数组返回（X[]）的「数组」包装行也是伪字段，非真实类型字段（UI 用 tag 区分） */
+    pseudo?: boolean;
+    /** 注释里写的默认值（约定：`@default x` 或 `(默认 x)` 半角括号式），签名参数解析优先取它 */
     default?: string | null;
+    /** 枚举字面量成员（类型别名展开后的字面量数组，UI 可用它生成多选框） */
+    enumValues?: string[];
     /** 可选字段（字段声明带 ?），返回字段树不展示，签名参数解析区分必填用 */
     optional?: boolean;
     /** 嵌套字段（类型为对象 / 对象数组时递归下钻，如 HomeInfo[] → HomeInfo 字段） */
@@ -29,13 +33,15 @@ export interface MiotDocTypeField {
 }
 
 export interface MiotDocEntry {
-    /** 中文名（侧栏 / 标题） */
+    /** 中文名（侧栏 / 标题，首行逗号前部分） */
     title: string;
+    /** 首行逗号后的补充说明 */
+    description: string;
     name: string;
     module: string;
     endpoint: string;
-    /** 描述（端点 / 降级说明等，业务首行已归入 title） */
-    description: string;
+    /** 端点 / 降级说明等内容（业务首行已拆为 title + description） */
+    content: string;
     params: MiotDocParam[];
     returns: string;
     /** @returns 数据体类型（MiotResult<HomeList> → HomeList） */
@@ -46,6 +52,22 @@ export interface MiotDocEntry {
     returnsFields: MiotDocTypeField[];
 }
 
+/** 文件级模块文档（client/*.ts 一个文件 → 一个模块） */
+export interface MiotDocModule {
+    /** 模块中文名（文件头注释首行逗号前，解析规则同方法） */
+    title: string;
+    /** 首行逗号后的补充说明（解析规则同方法） */
+    description: string;
+    /** 文件头注释其余内容（端点清单等，解析规则同方法 content） */
+    content: string;
+    /** 文件名（去扩展名，如 homeroom，同时是方法 entry.module） */
+    fileName: string;
+    /** 文件绝对路径 */
+    filePath: string;
+    /** 该文件的方法集合 */
+    modules: MiotDocEntry[];
+}
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIR = join(__dirname, '..', 'packages', 'miot', 'src', 'client');
 const TYPES_DIR = join(__dirname, '..', 'packages', 'miot', 'src', 'types');
@@ -53,18 +75,43 @@ const TYPES_DIR = join(__dirname, '..', 'packages', 'miot', 'src', 'types');
 /** 非业务参数（控制选项，不展示在文档里） */
 const SKIP_PARAMS = new Set(['options', 'enc', 'cache', 'encMethod']);
 
-/** 从注释首行提取中文标题：「家庭列表，新版优先」/「家庭设备房间翻页 has_more=true 时…」→ 取首个中文连续片段；无中文回退函数名 */
-function extractTitle(commentRaw: string, fallback: string): string {
+/** 从注释首行拆标题与补充说明：「家庭控制(编辑删除)，改名/图标…」→ title=家庭控制(编辑删除)，description=改名/图标…
+ *  规则：遇首个中文/英文逗号切分；逗号前整段为 title（保留括号内容，无中文回退函数名），逗号后整段为 description */
+function extractTitleAndDesc(commentRaw: string, fallback: string): { title: string; description: string } {
     const firstLine = commentRaw
         .split('\n')
         .slice(1)
         .map((l) => l.trim())
         .find((l) => l && l !== '*/' && l !== '/**' && !l.startsWith('* @') && !l.startsWith('*@')) ?? '';
     const text = firstLine.replace(/^\*\s*/, '').trim();
-    // 遇首个 ，；,;(（ 截断后，取首个中文（可含数字）连续片段
-    const cut = text.split(/[，；,;(（]/)[0]!.trim();
-    const cn = cut.match(/[一-龥][一-龥0-9]*/)?.[0] ?? '';
-    return cn || fallback;
+    // 遇首个中文/英文逗号切分：前段 → title，后段 → description
+    const commaIdx = text.search(/[，,]/);
+    const before = commaIdx === -1 ? text : text.slice(0, commaIdx).trim();
+    const description = commaIdx === -1 ? '' : text.slice(commaIdx + 1).trim();
+    // title：逗号前整段（无中文回退函数名）
+    const title = before.match(/[一-龥]/) ? before : fallback;
+    return { title, description };
+}
+
+/**
+ * 解析注释块的元信息（方法级与文件头级共用同一套规则）：
+ *   - title / description：extractTitleAndDesc（首行遇首个逗号切分，无中文回退 fallback）
+ *   - content：业务首行（title）已拆出，端点行单独走 endpoint，其余行拼接（遇 @param / @returns 停）
+ */
+function parseCommentMeta(commentRaw: string, fallback: string): { title: string; description: string; content: string } {
+    const { title, description } = extractTitleAndDesc(commentRaw, fallback);
+    const commentLines = commentRaw.split('\n');
+    const contentParts: string[] = [];
+    for (let l = 1; l < commentLines.length; l++) {
+        const trimmed = commentLines[l]!.trim();
+        if (trimmed === '*/' || trimmed === '/**') break;
+        if (trimmed.startsWith('* @param') || trimmed.startsWith('*@param') || trimmed.startsWith('* @returns') || trimmed.startsWith('*@returns')) break;
+        const text = trimmed.replace(/^\*\s*/, '').trim();
+        // 跳过业务首行（title）和端点行（endpoint 单独展示）
+        if (!text || l === 1 || text.startsWith('端点')) continue;
+        contentParts.push(text);
+    }
+    return { title, description, content: contentParts.join('\n') };
 }
 
 /** 类型名缓存：name → fields（跨文件解析，避免重复扫描） */
@@ -86,6 +133,28 @@ function loadTypeImports(): void {
             }
         }
     }
+}
+
+/** 类型别名缓存：别名 → 字面量联合成员（export type NAME = 'a' | 'b'） */
+const TYPE_ALIASES = new Map<string, string[]>();
+let TYPE_ALIASES_LOADED = false;
+
+function loadTypeAliases(): void {
+    if (TYPE_ALIASES_LOADED) return;
+    for (const f of readdirSync(TYPES_DIR).filter((x) => x.endsWith('.ts'))) {
+        const src = readFileSync(join(TYPES_DIR, f), 'utf8');
+        // export type NAME = BODY; BODY 可跨行（[^;]+ 匹配到分号）
+        const re = /export\s+type\s+(\w+)\s*=\s*([^;]+);/g;
+        let m;
+        while ((m = re.exec(src)) !== null) {
+            const parts = m[2]!.trim().split('|').map((x) => x.trim()).filter(Boolean);
+            // 仅采信纯字面量联合（'a' | 'b'），其余形式不展开
+            if (parts.length && parts.every((x) => /^'[^']*'$/.test(x))) {
+                TYPE_ALIASES.set(m[1]!, parts.map((x) => x.slice(1, -1)));
+            }
+        }
+    }
+    TYPE_ALIASES_LOADED = true;
 }
 
 /** 类型字段下钻深度：数据体 → 嵌套对象 → 嵌套对象（3 层，再深避免噪音） */
@@ -148,6 +217,14 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
             const optional = fm[2] === '?';
             let type = fm[3]!.trim();
             type = type.replace(/number\[\]/, 'number[]').replace(/string\[\]/, 'string[]');
+            // 类型别名展开（RoomBackground → 'sky_daylight' | 'sky_sunset' | ...）
+            loadTypeAliases();
+            const single = /^([A-Z_$][\w$]*)$/.exec(type);
+            let enumValues: string[] | undefined;
+            if (single && TYPE_ALIASES.has(single[1]!)) {
+                enumValues = TYPE_ALIASES.get(single[1]!)!;
+                type = enumValues.map((v) => `'${v}'`).join(' | ');
+            }
             // 描述：字段行上方的 /** ... */ 注释；注释约定默认值写法：`默认 x` 或 `@default x`
             let desc = '';
             let fieldDefault: string | null = null;
@@ -160,7 +237,9 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
                     const dm = desc.match(/@default\s*[:：]?\s*("([^"]*)"|'([^']*)'|([^）)\s*]+))/)
                         ?? desc.match(/\(\s*默认\s*[:：]?\s*([^)]*)\)/); // 仅半角英文括号 (默认 x)
                     if (dm) {
-                        fieldDefault = (dm[2] ?? dm[3] ?? dm[4] ?? '').trim();
+                        // 带引号（"0" / '0'）→ 保留引号整体，消费者可区分「字符串 0」与「数字 0」；裸值原样（括号式取第 1 组）
+                        const isQuoted = dm[2] !== undefined || dm[3] !== undefined;
+                        fieldDefault = isQuoted ? dm[1]! : (dm[4] ?? dm[1] ?? '').trim();
                         // 只剥掉默认值片段，其余描述原样保留；收尾清孤立括号 / 尾部标点
                         desc = desc.replace(dm[0], '')
                             .replace(/\(\s*默认\s*[:：]?\s*[^)]*\)/g, '') // 半角括号式残留
@@ -184,7 +263,7 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
                     if (childFields?.length) children.push(...childFields);
                 }
             }
-            fields.push({ name: fm[1]!, type: normalizeUnionType(type), desc, default: fieldDefault, optional, children });
+            fields.push({ name: fm[1]!, type: normalizeUnionType(type), desc, default: fieldDefault, optional, enumValues, children });
         }
         return fields;
     };
@@ -308,13 +387,18 @@ function parseInlineFields(type: string, defaults: Record<string, string> | null
     return fields;
 }
 
-/** 解析数据类型：`Promise<MiotResult<HomeList>>` → HomeList */
+/**
+ * 解析数据类型：`Promise<MiotResult<HomeList>>` → HomeList；
+ * 数组形式 `Promise<MiotResult<RoomInfo[]>>` → RoomInfo[]（保留 [] 标记，
+ * 展示时标明返回是数组格式，字段解析时再剥掉 [] 按元素类型取 interface 字段）
+ */
 function parseDataType(returns: string): string | null {
-    // 从右往左找第一个 <Name>（嵌套泛型最内层）
-    const matches = [...returns.matchAll(/<([A-Za-z_$][\w$]*)>/g)];
+    // 从右往左找最内层泛型（名字后可跟数组尾巴 `[]`，如 RoomInfo[] → RoomInfo）
+    const matches = [...returns.matchAll(/<([A-Za-z_$][\w$]*)((?:\[\])*)>/g)];
     if (!matches.length) return null;
     const type = matches[matches.length - 1]![1]!;
-    return /^\w+$/.test(type) ? type : null;
+    if (!/^\w+$/.test(type)) return null;
+    return matches[matches.length - 1]![2] ? `${type}[]` : type;
 }
 
 /** 解析单个 client/*.ts 文件 */
@@ -345,23 +429,13 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         let blockStart = cEnd;
         while (blockStart >= 0 && !lines[blockStart].trim().startsWith('/*')) blockStart--;
         const commentRaw = lines.slice(blockStart, cEnd + 1).join('\n');
+        const commentLines = commentRaw.split('\n');
 
         // 提取端点 URL
         const endpointMatch = commentRaw.match(/\/[\w/.\\-]+(?:\/[\w/.\\-]+)*/);
 
-        // 提取描述（降级说明等；业务首行已归入 title，端点行单独展示，这里跳过）
-        const commentLines = commentRaw.split('\n');
-        const descParts: string[] = [];
-        for (let l = 1; l < commentLines.length; l++) {
-            const trimmed = commentLines[l]!.trim();
-            if (trimmed === '*/' || trimmed === '/**') break;
-            if (trimmed.startsWith('* @param') || trimmed.startsWith('*@param') || trimmed.startsWith('* @returns') || trimmed.startsWith('*@returns')) break;
-            const text = trimmed.replace(/^\*\s*/, '').trim();
-            // 跳过业务首行（title）和端点行（endpoint 单独展示）
-            if (!text || l === 1 || text.startsWith('端点')) continue;
-            descParts.push(text);
-        }
-        const description = descParts.join('\n');
+        // 提取 title / description / content（文件头注释同样走这套规则）
+        const { title, description, content } = parseCommentMeta(commentRaw, fnName);
 
         // 提取参数：
         //   1) @param {Object} [params] → 展开子参数行（- {boolean} [params.fg=false] - desc）
@@ -473,18 +547,26 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         const returns = returnsMatch?.[1] ?? '';
         const returnsDesc = (returnsMatch?.[2] ?? '').replace(/^[（(-\s]+/, '').trim();
         const returnsType = returns ? parseDataType(returns) : null;
-        const returnsFields = returnsType ? (resolveTypeFields(returnsType) ?? []) : [];
-        // 标量返回（如 number=家庭id）：无可解析字段，有说明时合成一行伪字段，让文档区展示
+        // 剥掉数组尾巴（X[] → X），按元素 interface 解析字段（数组返回的元素即该类型）
+        const baseType = returnsType?.replace(/\[\]+$/, '') ?? null;
+        const elementFields = baseType ? (resolveTypeFields(baseType) ?? []) : [];
+        // 数组返回（X[]）：顶层合成「数组」行（type 带 [] 明确数组格式），children 为单个元素的字段树，展开下钻
+        const isArrayReturn = !!returnsType && returnsType.endsWith('[]');
+        const returnsFields = isArrayReturn && (elementFields.length || baseType)
+            ? [{ name: '数组', type: returnsType, desc: '返回数组格式，下方为单个元素的字段结构', pseudo: true, children: elementFields }]
+            : elementFields;
+        // 标量返回（如 number=家庭id）：无可解析字段，有说明时合成一行伪字段（pseudo 标记，UI 用 tag 区分），让文档区展示
         const finalReturnsFields = returnsFields.length
             ? returnsFields
-            : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', children: [] }] : []);
+            : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', pseudo: true, children: [] }] : []);
 
         results.push({
-            title: extractTitle(commentRaw, fnName),
+            title,
+            description,
             name: fnName,
             module,
             endpoint: endpointMatch?.[0] ?? '',
-            description,
+            content,
             params,
             returns,
             returnsType,
@@ -499,17 +581,49 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
 }
 
 /**
- * 解析全部 client/*.ts → 两级结构：文件名(module 去扩展名) → 该文件的方法数组
- * （一级 = 文件名，二级 = 文件内容的方法集合）
+ * 解析全部 client/*.ts → 文件名键表（一个文件 → 一个模块条目，下标即 fileName）：
+ *   文件头注释 → title / description / content（与方法级同一套解析规则）
+ *   fileName / filePath → 文件名（去扩展名）/ 绝对路径
+ *   modules → 该文件的方法集合（MiotDocEntry[]）
+ *   MIOT_DOCS[fileName] 直接取模块，替代线性 find；展示顺序由视图层按 MODULE_ORDER 排序负责
  */
-export function parseMiotDocs(): Record<string, MiotDocEntry[]> {
-    const files = readdirSync(CLIENT_DIR).filter(f => f.endsWith('.ts'));
-    const grouped: Record<string, MiotDocEntry[]> = {};
-    for (const f of files) {
-        const module = f.replace(/\.ts$/, '');
-        grouped[module] = parseClientFile(f);
+export function parseMiotDocs(): Record<string, MiotDocModule> {
+    const docs: Record<string, MiotDocModule> = {};
+    for (const f of readdirSync(CLIENT_DIR).filter((x) => x.endsWith('.ts'))) {
+        const fileName = f.replace(/\.ts$/, '');
+        // 文件头 /** ... */ 注释块（首个 import / export 声明之前）
+        const src = readFileSync(join(CLIENT_DIR, f), 'utf8');
+        const lines = src.split(/\r?\n/);
+        let commentRaw = '';
+        for (let i = 0; i < lines.length; i++) {
+            const t = lines[i]!.trim();
+            if (t.startsWith('import ') || t.startsWith('export ')) break;
+            if (t.startsWith('/**')) {
+                let e = i;
+                while (e < lines.length && !lines[e]!.trim().endsWith('*/')) e++;
+                commentRaw = lines.slice(i, e + 1).join('\n');
+                break;
+            }
+        }
+        const { title, description, content } = parseCommentMeta(commentRaw, fileName);
+        docs[fileName] = {
+            title,
+            description,
+            content,
+            fileName,
+            filePath: join(CLIENT_DIR, f),
+            modules: parseClientFile(f),
+        };
     }
-    return grouped;
+    return docs;
+}
+
+/** 清空类型解析缓存（types 文件变化后必须清，否则 load 重新解析仍读旧缓存） */
+function clearTypeCaches(): void {
+    TYPE_CACHE.clear();
+    TYPE_IMPORTS.clear();
+    TYPE_ALIASES.clear();
+    TYPE_ALIASES_LOADED = false;
 }
 
 export function miotDocsPlugin() {
@@ -523,11 +637,11 @@ export function miotDocsPlugin() {
                 return `export const MIOT_DOCS = ${JSON.stringify(parseMiotDocs())};`;
             }
         },
-        /** dev：client / types 变化 → 失效虚拟模块并整页刷新 */
+        /** dev：client / types 变化 → 清空类型解析缓存、失效虚拟模块并整页刷新 */
         handleHotUpdate(ctx: HmrContext) {
             const abs = ctx.file.replace(/\\/g, '/');
-            const watched = abs.includes('/packages/miot/src/client/') || abs.includes('/packages/miot/src/types/');
-            if (!watched) return;
+            if (abs.includes('/packages/miot/src/types/')) clearTypeCaches();
+            if (!abs.includes('/packages/miot/src/client/') && !abs.includes('/packages/miot/src/types/')) return;
             const mod = ctx.server.moduleGraph.getModuleById('virtual:miot-docs');
             if (mod) ctx.server.moduleGraph.invalidateModule(mod);
             ctx.server.hot.send({ type: 'full-reload' });

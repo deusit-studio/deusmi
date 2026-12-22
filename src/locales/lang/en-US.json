@@ -180,7 +180,6 @@
     "tabSend": "API Test",
     "tabDecrypt": "Decrypt capture",
     "custom": "Custom",
-    "pathTip": "Path must start with /",
     "copied": "Copied",
     "copyJson": "Copy JSON",
     "copyMethodTip": "Click to copy method name",
