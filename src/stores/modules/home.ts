@@ -94,7 +94,7 @@ export const useHomeStore = defineStore('home', {
                 const homelist = (await getMiotClient().homeroom.getHome({limit:3})).result?.homelist ?? [];
 
                 // console.log(1111)
-                // console.log(await getMiotClient().homeroom.getDevRoomPage())
+                console.log(await getMiotClient().homeroom.getDevRoomPage())
                 // console.log(await getMiotClient().homeroom.addHome({name:'test'}))
                 // console.log(await getMiotClient().homeroom.getHome({limit:3}))
                 // console.log(await getMiotClient().homeroom.getHome({limit:1}))

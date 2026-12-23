@@ -35,15 +35,41 @@
                             <div v-if="selectedEndpoint?.param?.length" class="space-y-4">
                                 <NCard v-for="(group, gi) in selectedEndpoint.param" :key="gi" size="small" content-style="padding: 0;" header-style="padding: 8px;">
                                     <template #header>
-                                        {{ group.title }}
-                                        <span class="text-xs text-gray-400">{{ group.type || '' }} {{ group.required ? '必填': '可选'}}</span>
+                                        <div class="flex items-center gap-2">{{ group.title }}
+                                            <span class="text-xs text-gray-400">{{ group.type || '' }}</span>
+                                            <n-tag size="small" :bordered="false" type="error" v-if="group.required">必填</n-tag>
+                                            <n-tag size="small" :bordered="false" v-else>可选</n-tag>
+                                            </div>
                                     </template>
                                     <NDataTable :columns="paramColumns" :data="group.fields" :bordered="false" size="small" />
-                                    <p v-if="group.fields.length === 0" class="text-xs text-gray-400">（无字段）</p>
                                 </NCard>
                             </div>
-                            <div class="mb-1 text-xs text-gray-400">{{ t('packet.dataLabel') }}</div>
-                            <NInput v-model:value="dataText" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }" placeholder='{"home_id": 0}' />
+                            <!-- 请求数据：多参数组 → NSplit 分栏（每组一个 JSON 输入）；单组/无组 → 单输入 -->
+                            <template v-if="debugGroups.length > 1">
+                                <NSplit direction="horizontal" :max="0.75" :min="0.25" >
+                                    <!-- pane 1：第一组 -->
+                                    <template #1>
+                                        <div class="p-2">
+                                            <div class="mb-1 text-xs font-semibold">{{ debugGroups[0].title }}</div>
+                                            <NInput v-model:value="groupDataTexts[0]" type="textarea" :autosize="{ minRows: 8, maxRows: 20 }" placeholder='{"fetch_cariot": true}' />
+                                        </div>
+                                    </template>
+                                    <!-- pane 2：其余组（堆叠，各带标签 + JSON 输入） -->
+                                    <template #2>
+                                        <div class="space-y-3 p-2">
+                                            <div v-for="(group, gi) in debugGroups.slice(1)" :key="gi">
+                                                <div class="mb-1 text-xs font-semibold">{{ group.title }}</div>
+                                                <NInput v-model:value="groupDataTexts[gi + 1]" type="textarea" :autosize="{ minRows: 8, maxRows: 20 }" placeholder='{"cache": true}' />
+                                            </div>
+                                            <hr v-if="debugGroups.length > 2" class="border-gray-200 dark:border-gray-700" />
+                                        </div>
+                                    </template>
+                                </NSplit>
+                            </template>
+                            <template v-else>
+                                <div class="mb-1 text-xs text-gray-400">{{ t('packet.dataLabel') }}</div>
+                                <NInput v-model:value="dataText" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }" placeholder='{"home_id": 0}' />
+                            </template>
                             <div class="flex items-center gap-4">
                                 <NRadioGroup v-model:value="encMethod" size="small">
                                     <NRadioButton value="aes">{{ t('packet.encAes') }}</NRadioButton>
@@ -119,7 +145,6 @@
                                         <span class="text-xs text-gray-400">{{ group.type || '' }} {{ group.required ? '必填': '可选'}}</span>
                                     </template>
                                     <NDataTable :columns="docParamColumns" :data="group.fields" :bordered="false" size="small" />
-                                    <p v-if="group.fields.length === 0" class="text-xs text-gray-400">（无字段）</p>
                                 </NCard>
                             </div>
                             <div v-if="activeFn.returns.title">
@@ -184,19 +209,19 @@
 </template>
 <script setup lang="ts">
 import { ref, computed, h } from 'vue';
-import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NAlert, NText, NScrollbar, type SelectRenderOption } from 'naive-ui';
+import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NAlert, NText, NScrollbar, NSplit, type SelectRenderOption } from 'naive-ui';
 import JsonViewer from '../components/common/JsonViewer.vue';
 import { useI18n } from '../composables/useI18n';
 import { useAuthStore } from '../stores/modules/auth.ts';
 import { useHomeStore } from '../stores/modules/home.ts';
 import { useThemeStore } from '../stores/modules/theme.ts';
 import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
-import { MIOT_DOCS, type MiotDocEntry, type MiotDocModule, type MiotDocTypeField } from 'virtual:miot-docs';
+import { MIOT_DOCS, type MiotDocEntry, type MiotDocModule, type MiotDocTypeField, type MiotDocParam } from 'virtual:miot-docs';
 import { copyText } from '../utils/tools';
 console.log(MIOT_DOCS)
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
 const API_MODULES = [
-    'homeroom', 'home', 'device', 'smh', 'scene',
+    'home', 'homeroom', 'device', 'smh', 'scene',
     'auth', 'user', 'camera', 'share', 'product', 'group',
     'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
 ];
@@ -270,14 +295,14 @@ const typeFieldColumns = [
     {
         title: t('packet.fieldName'),
         key: 'name',
-        width: 240,
+        minWidth: 120,
         render: (row: MiotDocTypeField) =>
             row.pseudo
                 ? h(NTag, { size: 'small', bordered: false }, { default: () => row.name })
                 : (row.name || '-'),
     },
-    { title: t('packet.fieldType'), key: 'type', width: 180 },
-    { title: t('packet.fieldDesc'), key: 'desc' },
+    { title: t('packet.fieldType'), key: 'type', minWidth: 120 },
+    { title: t('packet.fieldDesc'), key: 'desc', minWidth: 240 },
 ];
 
 /** 为返回字段树生成唯一路径 key（防嵌套同名冲突） */
@@ -364,6 +389,8 @@ const selectedFn = ref(currentEndpoints.value[0]?.name ?? '');
 const selectedShow = ref(false);
 const customPath = ref('/');
 const dataText = ref('{}');
+/** 请求数据按参数组分栏输入（多组时 NSplit 各 pane；索引与 param 组对齐） */
+const groupDataTexts = ref<string[]>([]);
 const encMethod = ref<'aes' | 'rc4'>('aes');
 const sending = ref(false);
 const resultText = ref('');
@@ -377,6 +404,9 @@ const selectedEndpoint = computed(() =>
     currentEndpoints.value.find(fn => fn.name === selectedFn.value) ?? null,
 );
 
+/** 调试页参数组（NSplit 数据输入分栏用；selectedEndpoint 为 null 时空数组，模板收窄安全） */
+const debugGroups = computed(() => selectedEndpoint.value?.param ?? []);
+
 // 选中接口的参数说明（来自 JSDoc @param，仅业务参数）
 
 /** 注释里的默认值文本 → JSON 值（失败回退字符串） */
@@ -387,24 +417,35 @@ function parseDefault(raw: string): unknown {
 }
 
 /** 预填时特殊字段的动态默认值：home_id → 当前家庭；owner_uid / owner_id / home_owner → 当前登录用户 */
-function dynamicDefault(name: string): unknown {
-    if (name === 'home_id') return Number(homeStore.currentHomeId) ?? '';
-    if (name === 'owner_uid' || name === 'owner_id' || name === 'home_owner') return getMiotClient().userId;
+function dynamicDefault(p: MiotDocParam): unknown {
+    if (p.name === 'home_id') {
+        const id = Number(homeStore.currentHomeId) ?? '';
+        // 类型为数组（number[] 等）→ 单值包成数组
+        return p.type.endsWith('[]') ? [id] : id;
+    }
+    if (p.name === 'uid' || p.name === 'owner_uid' || p.name === 'owner_id' || p.name === 'home_owner') return getMiotClient().userId;
+    if (p.name === 'sid' || p.name === 'regist_by') return getMiotClient().sid;
     return undefined;
 }
 
-/** 选中接口 → 把默认值预填进请求 data JSON（动态默认值 > 注释静态默认值 > ''） */
+/** 选中接口 → 默认值预填进请求 JSON（动态默认值 > 注释静态默认值 > ''）
+ *  多组：按组分栏（groupDataTexts，NSplit 各 pane 绑定）；单组/无组：dataText */
 function prefillDefaults() {
-    const endpoint = selectedEndpoint.value;
-    // 参数按组组织（param: MiotDocParamGroup[]），预填时扁平遍历所有组的字段
-    const params = (endpoint?.param ?? []).flatMap((g) => g.fields);
-    if (!params.length) { dataText.value = '{}'; return; }
-    const obj: Record<string, unknown> = {};
-    for (const p of params) {
-        const dyn = dynamicDefault(p.name);
-        obj[p.name] = dyn !== undefined ? dyn : (p.default ? parseDefault(p.default) : '');
+    const groups = selectedEndpoint.value?.param ?? [];
+    const fill = (fields: MiotDocParam[]): string => {
+        const obj: Record<string, unknown> = {};
+        for (const p of fields) {
+            const dyn = dynamicDefault(p);
+            obj[p.name] = dyn !== undefined ? dyn : (p.default ? parseDefault(p.default) : '');
+        }
+        return JSON.stringify(obj, null, 4);
+    };
+    if (groups.length > 1) {
+        groupDataTexts.value = groups.map((g) => fill(g.fields));
+        return;
     }
-    dataText.value = JSON.stringify(obj, null, 4);
+    groupDataTexts.value = [];
+    dataText.value = fill(groups[0]?.fields ?? []);
 }
 
 /** 复制结果 JSON：成功后按钮显示“已复制”，3s 后复位 */
@@ -443,6 +484,18 @@ function onEndpointChange(name: string) {
 }
 
 function currentData(): unknown {
+    // 多组分栏输入：合并各组 JSON 为单个 data 对象（后组同名覆盖前组）
+    if (groupDataTexts.value.length) {
+        const obj: Record<string, unknown> = {};
+        for (const text of groupDataTexts.value) {
+            try {
+                Object.assign(obj, JSON.parse(text || '{}'));
+            } catch (e) {
+                throw new Error('data 不是合法 JSON：' + (e as Error).message);
+            }
+        }
+        return obj;
+    }
     try {
         return JSON.parse(dataText.value || '{}');
     } catch (e) {

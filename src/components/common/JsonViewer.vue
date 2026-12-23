@@ -40,7 +40,7 @@ export default defineComponent({
     },
     setup(props) {
         const themeStore = useThemeStore();
-console.log(themeStore.themeOverrides)
+
         /** 按钮颜色：传入优先，未传跟随主题 store currentColor */
         const buttonColor = computed(() => props.copyColor || themeStore.currentColor);
 

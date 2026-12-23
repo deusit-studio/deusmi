@@ -197,7 +197,7 @@ function extractTypeRef(type: string): string | null {
 
 /** 联合类型归一化：纯枚举联合（set|delete，全小写标识符用 | 连接）→ 展示为 'set' | 'delete'；
  *  含原始类型的联合（number | null 等）/ 类型名 / 数组保持 TS 写法不动 */
-const PRIMITIVE_TYPES = new Set(['number', 'string', 'boolean', 'object', 'null', 'undefined', 'any', 'void', 'never', 'unknown']);
+const PRIMITIVE_TYPES = new Set(['number', 'string', 'boolean', 'object', 'array', 'null', 'undefined', 'any', 'void', 'never', 'unknown']);
 function normalizeUnionType(type: string): string {
     const t = type.trim();
     if (!/^[a-z_$][\w$]*(\s*\|\s*[a-z_$][\w$]*)*$/.test(t)) return type;
@@ -213,6 +213,103 @@ function inferDefault(type: string): string | null {
     if (t.endsWith('[]') || t.includes('array')) return '[]';
     if (t === 'object') return '{}';
     return null;
+}
+
+/**
+ * 解析内联对象 body 的字段（`{ a: number, b?: { ... } }` 去掉花括号后的文本）。
+ * 与 resolveTypeFields 的字段解析逻辑一致，但数据源是内联文本而非 interface 声明。
+ * 支持嵌套内联对象递归下钻（depth / stack 同语义）。
+ */
+function resolveInlineFields(body: string, depth = 0, stack: Set<string> = new Set()): MiotDocTypeField[] {
+    const bodyLines = body.split('\n');
+    const fields: MiotDocTypeField[] = [];
+    let li = 0;
+    while (li < bodyLines.length) {
+        const line = bodyLines[li]!;
+        // 内联对象起始行：name?: {  或  name: {
+        const inlineStart = line.match(/^\s*(\w+)(\??)\s*:\s*\{\s*$/);
+        if (inlineStart) {
+            const fieldName = inlineStart[1]!;
+            const optional = inlineStart[2] === '?';
+            // 描述
+            let desc = '';
+            let prev = li - 1;
+            while (prev >= 0) {
+                const pt = bodyLines[prev]!.trim();
+                if (pt.startsWith('/**')) {
+                    desc = pt.replace(/^\/\*\*?\s*/, '').replace(/\s*\*\/\s*$/, '').trim();
+                    break;
+                }
+                if (pt && !pt.startsWith('*')) break;
+                prev--;
+            }
+            // 花括号配对找闭合行
+            let braceDepth = 1;
+            let inlineEnd = li + 1;
+            while (inlineEnd < bodyLines.length && braceDepth > 0) {
+                for (const ch of bodyLines[inlineEnd]!) {
+                    if (ch === '{') braceDepth++;
+                    else if (ch === '}') braceDepth--;
+                }
+                if (braceDepth === 0) break;
+                inlineEnd++;
+            }
+            // 提取内联 body（{ 后到 } 前）
+            const closeLine = bodyLines[inlineEnd] ?? '';
+            const closeIdx = closeLine.indexOf('}');
+            const inlineBody = [
+                ...bodyLines.slice(li + 1, inlineEnd),
+                closeIdx >= 0 ? closeLine.slice(0, closeIdx) : closeLine,
+            ].join('\n');
+            const children: MiotDocTypeField[] = [];
+            if (depth < MAX_TYPE_DEPTH) {
+                const childFields = resolveInlineFields(inlineBody, depth + 1, new Set([...stack, fieldName]));
+                if (childFields.length) children.push(...childFields);
+            }
+            fields.push({ name: fieldName, type: 'object', desc, default: null, optional, enumValues: undefined, children });
+            li = inlineEnd + 1;
+            continue;
+        }
+        // 简单字段：name: type,  或  name?: type,
+        const fm = line.match(/^\s*(\w+)(\??)\s*:\s*([^,;]+)[,;]\s*$/);
+        if (!fm) { li++; continue; }
+        const fieldName = fm[1]!;
+        const optional = fm[2] === '?';
+        let type = fm[3]!.trim();
+        type = type.replace(/number\[\]/, 'number[]').replace(/string\[\]/, 'string[]');
+        // 类型别名展开
+        loadTypeAliases();
+        const single = /^([A-Z_$][\w$]*)$/.exec(type);
+        let enumValues: string[] | undefined;
+        if (single && TYPE_ALIASES.has(single[1]!)) {
+            enumValues = TYPE_ALIASES.get(single[1]!)!;
+            type = enumValues.map((v) => `'${v}'`).join(' | ');
+        }
+        // 描述：字段行上方的 /** ... */ 注释
+        let desc = '';
+        let prev = li - 1;
+        while (prev >= 0) {
+            const pt = bodyLines[prev]!.trim();
+            if (pt.startsWith('/**')) {
+                desc = pt.replace(/^\/\*\*?\s*/, '').replace(/\s*\*\/\s*$/, '').trim();
+                break;
+            }
+            if (pt && !pt.startsWith('*')) break;
+            prev--;
+        }
+        // 嵌套下钻：具名类型引用
+        const children: MiotDocTypeField[] = [];
+        if (depth < MAX_TYPE_DEPTH) {
+            const ref = extractTypeRef(type);
+            if (ref) {
+                const childFields = resolveTypeFields(ref, depth + 1, new Set([...stack, fieldName]));
+                if (childFields?.length) children.push(...childFields);
+            }
+        }
+        fields.push({ name: fieldName, type: normalizeUnionType(type), desc, default: null, optional, enumValues, children });
+        li++;
+    }
+    return fields;
 }
 
 /** 在类型系统里解析 interface 字段（含嵌套下钻；stack 防自引用环） */
@@ -240,9 +337,71 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
         const body = src.slice(start, i - 1);
         const bodyLines = body.split('\n');
         const fields: MiotDocTypeField[] = [];
-        for (let li = 0; li < bodyLines.length; li++) {
-            const fm = bodyLines[li]!.match(/^\s*(\w+)(\??)\s*:\s*([^,;]+)[,;]\s*$/);
-            if (!fm) continue;
+        let li = 0;
+        while (li < bodyLines.length) {
+            const line = bodyLines[li]!;
+            // 内联对象起始行：name?: {  或  name: {
+            const inlineStart = line.match(/^\s*(\w+)(\??)\s*:\s*\{\s*$/);
+            if (inlineStart) {
+                const fieldName = inlineStart[1]!;
+                const optional = inlineStart[2] === '?';
+                // 描述
+                let desc = '';
+                let fieldDefault: string | null = null;
+                let prev = li - 1;
+                while (prev >= 0) {
+                    const pt = bodyLines[prev]!.trim();
+                    if (pt.startsWith('/**')) {
+                        desc = pt.replace(/^\/\*\*?\s*/, '').replace(/\s*\*\/\s*$/, '').trim();
+                        const dm = desc.match(/@default\s*[:：]?\s*("([^"]*)"|'([^']*)'|([^）)\s*]+))/)
+                            ?? desc.match(/\(\s*默认\s*[:：]?\s*([^)]*)\)/);
+                        if (dm) {
+                            const isQuoted = dm[2] !== undefined || dm[3] !== undefined;
+                            fieldDefault = isQuoted ? dm[1]! : (dm[4] ?? dm[1] ?? '').trim();
+                            desc = desc.replace(dm[0], '')
+                                .replace(/\(\s*默认\s*[:：]?\s*[^)]*\)/g, '')
+                                .replace(/^[)\s]+|[)\s]+$/g, '')
+                                .replace(/\(\)/g, '')
+                                .replace(/[，,、]\s*$/, '')
+                                .replace(/\s{2,}/g, ' ')
+                                .trim();
+                        }
+                        break;
+                    }
+                    if (pt && !pt.startsWith('*')) break;
+                    prev--;
+                }
+                // 花括号配对找闭合行
+                let braceDepth = 1;
+                let inlineEnd = li + 1;
+                while (inlineEnd < bodyLines.length && braceDepth > 0) {
+                    for (const ch of bodyLines[inlineEnd]!) {
+                        if (ch === '{') braceDepth++;
+                        else if (ch === '}') braceDepth--;
+                    }
+                    if (braceDepth === 0) break;
+                    inlineEnd++;
+                }
+                // 提取内联 body（{ 后到 } 前）
+                const closeLine = bodyLines[inlineEnd] ?? '';
+                const closeIdx = closeLine.indexOf('}');
+                const inlineBody = [
+                    ...bodyLines.slice(li + 1, inlineEnd),
+                    closeIdx >= 0 ? closeLine.slice(0, closeIdx) : closeLine,
+                ].join('\n');
+                const children: MiotDocTypeField[] = [];
+                if (depth < MAX_TYPE_DEPTH) {
+                    const childFields = resolveInlineFields(inlineBody, depth + 1, new Set([...stack, fieldName]));
+                    if (childFields.length) children.push(...childFields);
+                }
+                fields.push({ name: fieldName, type: 'object', desc, default: fieldDefault, optional, enumValues: undefined, children });
+                li = inlineEnd + 1;
+                continue;
+            }
+            // 简单字段：name: type,  或  name?: type,
+            const fm = line.match(/^\s*(\w+)(\??)\s*:\s*([^,;]+)[,;]\s*$/);
+            if (!fm) { li++; continue; }
+            const fieldName = fm[1]!;
             const optional = fm[2] === '?';
             let type = fm[3]!.trim();
             type = type.replace(/number\[\]/, 'number[]').replace(/string\[\]/, 'string[]');
@@ -283,7 +442,7 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
                 if (pt && !pt.startsWith('*')) break;
                 prev--;
             }
-            // 嵌套下钻：类型为对象 / 对象数组（如 HomeInfo[]）且未超深度 → 递归解析
+            // 嵌套下钻：具名类型引用（如 HomeInfo[]）且未超深度 → 递归解析
             const children: MiotDocTypeField[] = [];
             if (depth < MAX_TYPE_DEPTH) {
                 const ref = extractTypeRef(type);
@@ -292,7 +451,8 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
                     if (childFields?.length) children.push(...childFields);
                 }
             }
-            fields.push({ name: fm[1]!, type: normalizeUnionType(type), desc, default: fieldDefault, optional, enumValues, children });
+            fields.push({ name: fieldName, type: normalizeUnionType(type), desc, default: fieldDefault, optional, enumValues, children });
+            li++;
         }
         return fields;
     };
@@ -543,8 +703,8 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
                         // params.fg → fg
                         subName = subName.split('.').pop()!;
 
-                        // 子参数属作者显式声明的组，全部保留（不再过 SKIP_PARAMS——那是扁平结构下
-                        // 过滤名为 options/cache 的顶层 @param 用的，误伤组内的 cache/all 子参数）
+                        // 子参数属作者显式声明的组，全部保留（SKIP_PARAMS 过滤的是扁平结构下的顶层
+                        // 控制参数名，误伤组内的 cache/all 子参数）
                         subParams.push({ name: subName, type: normalizeUnionType(subType), required: subRequired, default: subDefault, desc: subDesc });
                     }
 
@@ -573,7 +733,6 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
             });
         }
 
-        // 合并签名参数（数据源 2）：JSDoc 未覆盖的参数补充进最后一组（无组则单独成组），同名以 JSDoc 为准
         // 合并签名参数（数据源 2）：JSDoc 未覆盖的参数补充进最后一组（无组则单独成组），同名以 JSDoc 为准
         const sigParams = parseSignatureParams(signature);
         if (sigParams.length) {
@@ -614,20 +773,18 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
                 const subMatch = subLine.match(subRe);
                 if (subMatch) {
                     const subName = subMatch[2]!.split('.').pop()!;
-                    // 子参数属作者显式声明组，全部保留（与 param 侧一致）
-                    returnsInlineFields.push({ name: subName, type: normalizeUnionType(subMatch[1]!.trim()), desc: subMatch[3]!.trim(), children: [] });
+                    if (!SKIP_PARAMS.has(subName)) {
+                        returnsInlineFields.push({ name: subName, type: normalizeUnionType(subMatch[1]!.trim()), desc: subMatch[3]!.trim(), children: [] });
+                    }
                 }
             }
         }
         // 优先级：手动子字段行 > interface 解析字段 > 标量伪字段
-        // 标量返回（Promise<MiotResult<number>> 等）：无 interface 字段，也保留伪字段（有说明用说明，无说明用类型名）
         const finalReturnsFields = returnsInlineFields.length
             ? returnsInlineFields
             : (returnsFields.length
                 ? returnsFields
-                : ((returnsDesc || returnsType)
-                    ? [{ name: returnsDesc || (returnsType ?? ''), type: returnsType ?? '', desc: '', pseudo: true, children: [] }]
-                    : []));
+                : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', pseudo: true, children: [] }] : []));
         // returns 收拢为对象：title（原始类型串）/ description / type（解析的数据体类型）/ fields（字段树，走上面优先级链）
         const returnsObj = {
             title: returns,
