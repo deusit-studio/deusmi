@@ -63,9 +63,29 @@
             <!-- ================= API 文档 ================= -->
             <NTabPane name="docs" :tab="t('packet.tabDocs')">
                 <div class="flex gap-4 h-[calc(100vh-220px)]">
-                    <!-- 左侧：NMenu 模块 → 方法 -->
+                    <!-- 左侧：模块 → 方法 -->
                     <div class="w-56 shrink-0 overflow-auto border-r border-gray-200 dark:border-gray-700 pr-3">
-                        <NMenu :options="docMenuOptions" :value="activeFn?.name ?? ''" :expanded-keys="[]" :indent="18" @update:value="onDocMenuSelect" />
+                        <div v-for="mod in docModules" :key="mod.fileName" class="mb-1">
+                            <div class="px-2 py-1.5 cursor-pointer rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+                                :class="{ 'bg-gray-100 dark:bg-gray-700': openModule === mod.fileName }"
+                                @click="toggleModule(mod.fileName)">
+                                <div class="flex items-center gap-1 text-sm font-medium">
+                                    <span class="i-line:chevron-right text-xs transition-transform"
+                                        :class="{ 'rotate-90': openModule === mod.fileName }"></span>
+                                    <span>{{ mod.fileName }}</span>
+                                </div>
+                                <div class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">{{ mod.title }}</div>
+                            </div>
+                            <!-- 方法列表 -->
+                            <div v-if="openModule === mod.fileName" class="ml-5 mt-0.5 border-l border-gray-200 dark:border-gray-700">
+                                <div v-for="fn in mod.modules" :key="fn.name"
+                                    class="px-2 py-1 text-xs cursor-pointer truncate rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+                                    :class="activeFn?.name === fn.name ? 'font-medium text-[var(--primary)]' : ''"
+                                    @click="selectDocFn(mod, fn)">
+                                    {{ fn.title }}
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <!-- 右侧：方法详情 -->
                     <div class="flex-1 overflow-auto" v-if="activeFn">
@@ -74,12 +94,12 @@
                                 <h3 class="text-lg font-semibold">{{ activeFn.title }}</h3>
                                 <NTag size="small" round>{{ activeFn.name }}</NTag>
                             </div>
-                            <p v-if="activeFn.description" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.description }}</p>
-                            <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.content }}</p>
                             <div v-if="activeFn.endpoint">
                                 <span class="text-xs text-gray-400">端点</span>
                                 <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.endpoint }}</code>
                             </div>
+                            <p v-if="activeFn.description" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.description }}</p>
+                            <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.content }}</p>
                             <NDataTable v-if="activeFn.params?.length" :columns="docParamColumns" :data="activeFn.params" :bordered="false" size="small" />
                             <div v-if="activeFn.returns">
                                 <span class="text-xs text-gray-400">返回</span>
@@ -143,7 +163,7 @@
 </template>
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NMenu, NAlert, NText } from 'naive-ui';
+import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NAlert, NText } from 'naive-ui';
 import type { SelectRenderOption } from 'naive-ui';
 import JsonViewer from '../components/common/JsonViewer.vue';
 import { h } from 'vue';
@@ -159,7 +179,6 @@ const API_MODULES = [
     'auth', 'user', 'camera', 'share', 'product', 'group',
     'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
 ];
-
 /**
  * 调试请求路由：选中方法在 client 上有封装 → 调用 getMiotClient().<module>.<name>(data)
  *（走封装方法：自带参数校验/缓存/降级逻辑）；否则回退原始 miotPost 直发。
@@ -192,21 +211,24 @@ const docModules = computed<MiotDocModule[]>(() => {
     return ordered;
 });
 
-/** NMenu 选项：模块 → 方法（两级） */
-const docMenuOptions = computed(() =>
-    docModules.value.map(mod => ({
-        type: 'group',
-        label: mod.fileName,
-        key: `group-${mod.fileName}`,
-        children: mod.modules.map(fn => ({
-            label: fn.title,
-            key: fn.name,
-        })),
-    })),
-);
-
 /** 当前选中方法 */
 const activeFn = ref<MiotDocEntry | null>(null);
+
+/** 左侧菜单当前展开的模块（null = 全部收起） */
+const openModule = ref<string | null>(null);
+
+/** 展开 / 收起模块（组头点击） */
+function toggleModule(fileName: string) {
+    openModule.value = openModule.value === fileName ? null : fileName;
+}
+
+/** 选中方法：定位到所属模块并展开，重置返回字段展开状态并预填默认参数 */
+function selectDocFn(mod: MiotDocModule, fn: MiotDocEntry) {
+    openModule.value = mod.fileName;
+    activeFn.value = fn;
+    expandedRowKeys.value = [];
+    prefillDefaults();
+}
 
 /** 参数表列（接口调试 / 文档共用） */
 const { t } = useI18n();
@@ -279,17 +301,6 @@ function typeExpandedRowRender(row: MiotDocTypeField & { key: string; children: 
         'expanded-row-keys': expandedRowKeys.value,
         'row-props': typeRowProps,
     });
-}
-
-function onDocMenuSelect(key: string) {
-    for (const mod of docModules.value) {
-        const fn = mod.modules.find(f => f.name === key);
-        if (fn) {
-            activeFn.value = fn;
-            expandedRowKeys.value = []; // 切换方法时重置展开状态
-            prefillDefaults();
-        }
-    }
 }
 
 const auth = useAuthStore();
@@ -545,6 +556,7 @@ const notLoggedIn = computed(() => !auth.isLoggedIn);
 /** 默认选中第一个模块的第一个方法（必须放在所有声明之后，避免 TDZ） */
 if (docModules.value.length) {
     activeFn.value = docModules.value[0]!.modules[0] ?? null;
+    openModule.value = docModules.value[0]!.fileName; // 初始展开第一个模块
     prefillDefaults(); // 初始选中即预填默认参数
 }
 </script>
