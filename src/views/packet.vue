@@ -31,8 +31,17 @@
                                 <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.description">{{ selectedEndpoint?.description }}</div>
                                 <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.content">{{ selectedEndpoint?.content }}</div>
                             </NAlert>
-                            <!-- 参数表（选中接口的 data 参数说明） -->
-                            <NDataTable :columns="paramColumns" :data="selectedParams" size="small"/>
+                            <!-- 参数表：按 @param 组渲染，单组一张 NCard 表，多组多张卡片表 -->
+                            <div v-if="selectedEndpoint?.param?.length" class="space-y-4">
+                                <NCard v-for="(group, gi) in selectedEndpoint.param" :key="gi" size="small" content-style="padding: 0;" header-style="padding: 8px;">
+                                    <template #header>
+                                        {{ group.title }}
+                                        <span class="text-xs text-gray-400">{{ group.type || '' }} {{ group.required ? '必填': '可选'}}</span>
+                                    </template>
+                                    <NDataTable :columns="paramColumns" :data="group.fields" :bordered="false" size="small" />
+                                    <p v-if="group.fields.length === 0" class="text-xs text-gray-400">（无字段）</p>
+                                </NCard>
+                            </div>
                             <div class="mb-1 text-xs text-gray-400">{{ t('packet.dataLabel') }}</div>
                             <NInput v-model:value="dataText" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }" placeholder='{"home_id": 0}' />
                             <div class="flex items-center gap-4">
@@ -64,8 +73,9 @@
             <NTabPane name="docs" :tab="t('packet.tabDocs')">
                 <div class="flex gap-4 h-[calc(100vh-220px)]">
                     <!-- 左侧：模块 → 方法 -->
-                    <div class="w-56 shrink-0 overflow-auto border-r border-gray-200 dark:border-gray-700 pr-3">
-                        <div v-for="mod in docModules" :key="mod.fileName" class="mb-1">
+                    <div class="w-56 shrink-0 border-r border-gray-200 dark:border-gray-700">
+                        <NScrollbar style="height: 100%">
+                        <div v-for="mod in docModules" :key="mod.fileName" class="mb-1 pr-3">
                             <div class="px-2 py-1.5 cursor-pointer rounded hover:bg-gray-100 dark:hover:bg-gray-700"
                                 :class="{ 'bg-gray-100 dark:bg-gray-700': openModule === mod.fileName }"
                                 @click="toggleModule(mod.fileName)">
@@ -86,6 +96,7 @@
                                 </div>
                             </div>
                         </div>
+                        </NScrollbar>
                     </div>
                     <!-- 右侧：方法详情 -->
                     <div class="flex-1 overflow-auto" v-if="activeFn">
@@ -100,14 +111,24 @@
                             </div>
                             <p v-if="activeFn.description" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.description }}</p>
                             <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.content }}</p>
-                            <NDataTable v-if="activeFn.params?.length" :columns="docParamColumns" :data="activeFn.params" :bordered="false" size="small" />
-                            <div v-if="activeFn.returns">
+                            <!-- 参数表：按 @param 组渲染，单组一张 NCard 表，多组多张卡片表 -->
+                            <div v-if="activeFn.param?.length" class="space-y-4">
+                                <NCard v-for="(group, gi) in activeFn.param" :key="gi" size="small" content-style="padding: 0;" header-style="padding: 8px;">
+                                    <template #header>
+                                        {{ group.title }}
+                                        <span class="text-xs text-gray-400">{{ group.type || '' }} {{ group.required ? '必填': '可选'}}</span>
+                                    </template>
+                                    <NDataTable :columns="docParamColumns" :data="group.fields" :bordered="false" size="small" />
+                                    <p v-if="group.fields.length === 0" class="text-xs text-gray-400">（无字段）</p>
+                                </NCard>
+                            </div>
+                            <div v-if="activeFn.returns.title">
                                 <span class="text-xs text-gray-400">返回</span>
-                                <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.returns }}</code>
+                                <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.returns.title }}</code>
                             </div>
                             <!-- 返回字段详情（嵌套对象可展开下钻） -->
-                            <div v-if="activeFn.returnsFields.length" class="space-y-1">
-                                <div class="text-xs text-gray-400">返回字段（{{ activeFn.returnsType }}）</div>
+                            <div v-if="activeFn.returns.fields.length" class="space-y-1">
+                                <div class="text-xs text-gray-400">字段 {{ activeFn.returns.type }}</div>
                                 <NDataTable :columns="typeFieldColumns" :data="activeFieldTree" :bordered="false" :expanded-row-keys="expandedRowKeys" :expanded-row-render="typeExpandedRowRender" :row-props="typeRowProps" size="small" />
                             </div>
                         </div>
@@ -119,7 +140,7 @@
             <NTabPane name="decrypt" :tab="t('packet.tabDecrypt')">
                 <NCard size="small">
                     <div class="space-y-3">
-                        手动抓包 /pass/serviceLogin?_json=true[&appName=com.xiaomi.smarthome]&sid=mijia&_locale=zh_CN 返回
+                        <n-highlight text="手动抓包 /pass/serviceLogin?_json=true[&appName=com.xiaomi.smarthome]&sid=mijia&_locale=zh_CN 返回" :patterns="['mijia','xiaomiio']" />
                         ssecurity
                         <div class="flex items-end gap-2">
                             <div class="flex-1">
@@ -162,20 +183,20 @@
     </div>
 </template>
 <script setup lang="ts">
-import { ref, computed } from 'vue';
-import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NAlert, NText } from 'naive-ui';
-import type { SelectRenderOption } from 'naive-ui';
+import { ref, computed, h } from 'vue';
+import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NAlert, NText, NScrollbar, type SelectRenderOption } from 'naive-ui';
 import JsonViewer from '../components/common/JsonViewer.vue';
-import { h } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useAuthStore } from '../stores/modules/auth.ts';
 import { useHomeStore } from '../stores/modules/home.ts';
 import { useThemeStore } from '../stores/modules/theme.ts';
 import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
-
+import { MIOT_DOCS, type MiotDocEntry, type MiotDocModule, type MiotDocTypeField } from 'virtual:miot-docs';
+import { copyText } from '../utils/tools';
+console.log(MIOT_DOCS)
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
 const API_MODULES = [
-    'homeroom', 'device', 'home', 'smh', 'scene',
+    'homeroom', 'home', 'device', 'smh', 'scene',
     'auth', 'user', 'camera', 'share', 'product', 'group',
     'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
 ];
@@ -194,9 +215,6 @@ function resolveApiCall(entry: MiotDocEntry | null, data: unknown, fallbackPath 
     const path = entry?.endpoint ?? fallbackPath;
     return miotPost(path, data, { enc: encMethod.value, cache: false, dedupe: false });
 }
-import { MIOT_DOCS } from 'virtual:miot-docs';
-import type { MiotDocEntry, MiotDocModule, MiotDocTypeField } from 'virtual:miot-docs';
-import { copyText } from '../utils/tools';
 
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底）；MIOT_DOCS 为 fileName 键表，O(1) 取模块 */
 const docModules = computed<MiotDocModule[]>(() => {
@@ -271,7 +289,7 @@ function buildFieldKeys(fields: MiotDocTypeField[], prefix = ''): (MiotDocTypeFi
 }
 
 /** 当前方法的返回字段树（带唯一 key） */
-const activeFieldTree = computed(() => buildFieldKeys(activeFn.value?.returnsFields ?? []));
+const activeFieldTree = computed(() => buildFieldKeys(activeFn.value?.returns.fields ?? []));
 
 /** 展开行 key（受控模式） */
 const expandedRowKeys = ref<string[]>([]);
@@ -360,7 +378,6 @@ const selectedEndpoint = computed(() =>
 );
 
 // 选中接口的参数说明（来自 JSDoc @param，仅业务参数）
-const selectedParams = computed(() => selectedEndpoint.value?.params ?? []);
 
 /** 注释里的默认值文本 → JSON 值（失败回退字符串） */
 function parseDefault(raw: string): unknown {
@@ -379,9 +396,11 @@ function dynamicDefault(name: string): unknown {
 /** 选中接口 → 把默认值预填进请求 data JSON（动态默认值 > 注释静态默认值 > ''） */
 function prefillDefaults() {
     const endpoint = selectedEndpoint.value;
-    if (!endpoint?.params?.length) { dataText.value = '{}'; return; }
+    // 参数按组组织（param: MiotDocParamGroup[]），预填时扁平遍历所有组的字段
+    const params = (endpoint?.param ?? []).flatMap((g) => g.fields);
+    if (!params.length) { dataText.value = '{}'; return; }
     const obj: Record<string, unknown> = {};
-    for (const p of endpoint.params) {
+    for (const p of params) {
         const dyn = dynamicDefault(p.name);
         obj[p.name] = dyn !== undefined ? dyn : (p.default ? parseDefault(p.default) : '');
     }

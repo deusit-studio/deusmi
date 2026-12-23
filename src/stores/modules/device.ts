@@ -41,7 +41,7 @@ export const useDeviceStore = defineStore('device', {
 
         /** 加载设备列表（spec 映射填充 properties/state/type，再按当前家庭过滤显示） */
         async load() {
-            const raw = (await getMiotClient().home.getDevice()).result?.list ?? [];
+            const raw = (await getMiotClient().home.deviceList()).result?.list ?? [];
             // 设备定位（room/home name）
             const homes = useHomeStore().list;
             const locMap = new Map<string, { roomName: string; roomId?: string; homeId?: string; homeName?: string }>();

@@ -32,6 +32,32 @@ export interface MiotDocTypeField {
     children: MiotDocTypeField[];
 }
 
+/** 参数分组（param 数组元素）：一个 @param（直接参数 / Object 聚合）一组 */
+export interface MiotDocParamGroup {
+    /** 参数名（Object 聚合时为聚合参数名，如 params / options） */
+    key: string;
+    /** 组标题（业务参数 / 控制选项 / 参数名） */
+    title: string;
+    /** 组类型（object / number 等） */
+    type: string;
+    /** 组必填 */
+    required: boolean;
+    /** 该组字段集合（Object 聚合的子参数在此） */
+    fields: MiotDocParam[];
+}
+
+/** 返回结构（returns 对象） */
+export interface MiotDocReturn {
+    /** 原始返回类型串（Promise<MiotResult<HomeList>>） */
+    title: string;
+    /** 说明（首行逗号后的补充） */
+    description: string;
+    /** 数据体类型（HomeList） */
+    type: string | null;
+    /** 数据体字段详情（嵌套对象 children 可下钻） */
+    fields: MiotDocTypeField[];
+}
+
 export interface MiotDocEntry {
     /** 中文名（侧栏 / 标题，首行逗号前部分） */
     title: string;
@@ -42,14 +68,10 @@ export interface MiotDocEntry {
     endpoint: string;
     /** 端点 / 降级说明等内容（业务首行已拆为 title + description） */
     content: string;
-    params: MiotDocParam[];
-    returns: string;
-    /** @returns 数据体类型（MiotResult<HomeList> → HomeList） */
-    returnsType: string | null;
-    /** @returns 类型后的说明（如「（家庭 id）」），无则空串 */
-    returnsDesc: string;
-    /** @returns 数据体字段详情（嵌套对象 children 可下钻） */
-    returnsFields: MiotDocTypeField[];
+    /** 参数分组（每个 @param / 签名参数一组，页面按组渲染多张表） */
+    param: MiotDocParamGroup[];
+    /** 返回结构（title 原始类型串 / type 数据体类型 / fields 字段树） */
+    returns: MiotDocReturn;
 }
 
 /** 文件级模块文档（client/*.ts 一个文件 → 一个模块） */
@@ -74,6 +96,13 @@ const TYPES_DIR = join(__dirname, '..', 'packages', 'miot', 'src', 'types');
 
 /** 非业务参数（控制选项，不展示在文档里） */
 const SKIP_PARAMS = new Set(['options', 'enc', 'cache', 'encMethod']);
+
+/** 宽泛类型：无字段信息，不作为参数展示（Record<...> / Promise<...> / MiotResult<...> / unknown / object 等） */
+const VAGUE_TYPES = ['Record', 'Promise', 'MiotResult', 'Partial', 'PickArray', 'unknown', 'object', 'any', 'void'];
+function isVagueType(type: string): boolean {
+    const head = type.trim().match(/^([A-Za-z_$][\w$]*)/)?.[1] ?? '';
+    return VAGUE_TYPES.some((v) => v.toLowerCase() === head.toLowerCase());
+}
 
 /** 从注释首行拆标题与补充说明：「家庭控制(编辑删除)，改名/图标…」→ title=家庭控制(编辑删除)，description=改名/图标…
  *  规则：遇首个中文/英文逗号切分；逗号前整段为 title（保留括号内容，无中文回退函数名），逗号后整段为 description */
@@ -355,6 +384,9 @@ function parseSignatureParams(sig: string): MiotDocParam[] {
             continue;
         }
 
+        // 宽泛类型（Record<...> / Promise<...> / unknown / object 等）：无字段信息，不展示为参数
+        if (isVagueType(type)) continue;
+
         // 裸类型（如 unknown / number）
         if (defaultVal === null) defaultVal = inferDefault(type);
         params.push({ name, type: normalizeUnionType(type), required: !hasQ && defaultVal == null, default: defaultVal, desc: '' });
@@ -437,15 +469,15 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         // 提取 title / description / content（文件头注释同样走这套规则）
         const { title, description, content } = parseCommentMeta(commentRaw, fnName);
 
-        // 提取参数：
-        //   1) @param {Object} [params] → 展开子参数行（- {boolean} [params.fg=false] - desc）
-        //   2) @param {type} xxx - desc（直接参数）
-        const params: MiotDocParam[] = [];
+        // 提取参数（分组）：每个 @param 一个组，页面按组渲染多张表
+        //   1) @param {object} [params] - 业务参数 → 一组（子参数行进该组）
+        //   2) @param {type} xxx - desc（直接参数）→ 单参数一组
+        const groups: MiotDocParamGroup[] = [];
 
         for (let l = 0; l < commentLines.length; l++) {
             const line = commentLines[l]!.trim();
 
-            // 匹配 @param {Object} [params] - 业务参数  或  @param {type} xxx - desc
+            // 匹配 @param {object} [params] - 业务参数  或  @param {type} xxx - desc
             const paramMatch = line.match(/^\*\s*@param\s+(?:\{([^}]+)\}\s+)?(\[[^\]]+\]|[\w.$]+)\s*-\s*(.+)/);
             if (!paramMatch) continue;
 
@@ -473,11 +505,12 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
             // params.fg → fg（取最后一段，实际请求 key）
             const baseName = name.split('.').pop()!;
 
-            // 如果是 Object 类型且 desc 包含 "业务参数" / "控制选项"，下面有子参数行
-            if (type === 'Object' && l + 1 < commentLines.length) {
+            // 如果是 Object 类型（小写 object 也算，来源注释大小写不一），下面有子参数行 → 子参数收进本组
+            if (type.toLowerCase() === 'object' && l + 1 < commentLines.length) {
                 // 解析子参数行：- {boolean} [params.fg=false] - 是否返回精简数据
                 const subRe = /^\*\s*-\s*\{([^}]+)\}\s*(\[[^\]]+\]|[\w.$]+)\s*-\s*(.+)/;
                 let subL = l + 1;
+                const subParams: MiotDocParam[] = [];
                 while (subL < commentLines.length) {
                     const subLine = commentLines[subL]!.trim();
                     if (!subLine || subLine === '*/' || subLine === '*') break;
@@ -510,36 +543,49 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
                         // params.fg → fg
                         subName = subName.split('.').pop()!;
 
-                        // 跳过非业务参数（options 子项）
-                        if (SKIP_PARAMS.has(subName)) { subL++; continue; }
-
-                        params.push({ name: subName, type: normalizeUnionType(subType), required: subRequired, default: subDefault, desc: subDesc });
+                        // 子参数属作者显式声明的组，全部保留（不再过 SKIP_PARAMS——那是扁平结构下
+                        // 过滤名为 options/cache 的顶层 @param 用的，误伤组内的 cache/all 子参数）
+                        subParams.push({ name: subName, type: normalizeUnionType(subType), required: subRequired, default: subDefault, desc: subDesc });
                     }
 
                     subL++;
                 }
+                groups.push({
+                    key: baseName,
+                    title: desc || baseName,
+                    type: 'object',
+                    required: !rawName.startsWith('['),
+                    fields: subParams,
+                });
                 l = subL - 1; // 跳过已消费的子参数行
                 continue;
             }
 
-            // 直接参数（过滤控制选项）
+            // 直接参数（过滤控制选项）→ 单参数一组（fields 传单元素数组）
             if (SKIP_PARAMS.has(baseName)) continue;
             if (defaultVal === null) defaultVal = inferDefault(type);
-            params.push({ name: baseName, type: normalizeUnionType(type), required, default: defaultVal, desc });
+            groups.push({
+                key: baseName,
+                title: desc || baseName,
+                type: type || 'unknown',
+                required,
+                fields: [{ name: baseName, type: normalizeUnionType(type), required, default: defaultVal, desc }],
+            });
         }
 
-        // 合并签名参数（数据源 2）：JSDoc 未覆盖的参数补充进来，同名参数以 JSDoc 为准
+        // 合并签名参数（数据源 2）：JSDoc 未覆盖的参数补充进最后一组（无组则单独成组），同名以 JSDoc 为准
+        // 合并签名参数（数据源 2）：JSDoc 未覆盖的参数补充进最后一组（无组则单独成组），同名以 JSDoc 为准
         const sigParams = parseSignatureParams(signature);
         if (sigParams.length) {
-            const known = new Set(params.map((p) => p.name));
-            const merged = [...params];
-            for (const sp of sigParams) {
-                if (known.has(sp.name)) continue;
-                merged.push(sp);
-                known.add(sp.name);
+            const known = new Set(groups.flatMap((g) => g.fields.map((p) => p.name)));
+            const merged = sigParams.filter((sp) => !known.has(sp.name));
+            if (merged.length) {
+                if (groups.length) {
+                    groups[groups.length - 1]!.fields.push(...merged);
+                } else {
+                    groups.push({ key: '参数', title: '参数', type: 'object', required: false, fields: merged });
+                }
             }
-            params.length = 0;
-            params.push(...merged);
         }
 
         // 提取 @returns（数据体类型，如 Promise<MiotResult<HomeList>> → HomeList；类型后可跟说明「家庭ID」）
@@ -568,18 +614,27 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
                 const subMatch = subLine.match(subRe);
                 if (subMatch) {
                     const subName = subMatch[2]!.split('.').pop()!;
-                    if (!SKIP_PARAMS.has(subName)) {
-                        returnsInlineFields.push({ name: subName, type: normalizeUnionType(subMatch[1]!.trim()), desc: subMatch[3]!.trim(), children: [] });
-                    }
+                    // 子参数属作者显式声明组，全部保留（与 param 侧一致）
+                    returnsInlineFields.push({ name: subName, type: normalizeUnionType(subMatch[1]!.trim()), desc: subMatch[3]!.trim(), children: [] });
                 }
             }
         }
         // 优先级：手动子字段行 > interface 解析字段 > 标量伪字段
+        // 标量返回（Promise<MiotResult<number>> 等）：无 interface 字段，也保留伪字段（有说明用说明，无说明用类型名）
         const finalReturnsFields = returnsInlineFields.length
             ? returnsInlineFields
             : (returnsFields.length
                 ? returnsFields
-                : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', pseudo: true, children: [] }] : []));
+                : ((returnsDesc || returnsType)
+                    ? [{ name: returnsDesc || (returnsType ?? ''), type: returnsType ?? '', desc: '', pseudo: true, children: [] }]
+                    : []));
+        // returns 收拢为对象：title（原始类型串）/ description / type（解析的数据体类型）/ fields（字段树，走上面优先级链）
+        const returnsObj = {
+            title: returns,
+            description: returnsDesc,
+            type: returnsType,
+            fields: finalReturnsFields,
+        };
 
         results.push({
             title,
@@ -588,11 +643,8 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
             module,
             endpoint: endpointMatch?.[0] ?? '',
             content,
-            params,
-            returns,
-            returnsType,
-            returnsDesc,
-            returnsFields: finalReturnsFields,
+            param: groups,
+            returns: returnsObj,
         });
 
         i++;

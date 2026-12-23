@@ -20,6 +20,32 @@ declare module 'virtual:miot-docs' {
         children: MiotDocTypeField[];
     }
 
+    /** 参数分组（param 数组元素）：一个 @param（直接参数 / Object 聚合）一组 */
+    export interface MiotDocParamGroup {
+        /** 参数名（Object 聚合时为聚合参数名，如 params / options） */
+        key: string;
+        /** 组标题（业务参数 / 控制选项 / 参数名） */
+        title: string;
+        /** 组类型（object / number 等） */
+        type: string;
+        /** 组必填 */
+        required: boolean;
+        /** 该组字段集合（Object 聚合的子参数在此） */
+        fields: MiotDocParam[];
+    }
+
+    /** 返回结构（returns 对象） */
+    export interface MiotDocReturn {
+        /** 原始返回类型串（Promise<MiotResult<HomeList>>） */
+        title: string;
+        /** 说明（首行逗号后的补充） */
+        description: string;
+        /** 数据体类型（HomeList） */
+        type: string | null;
+        /** 数据体字段详情（嵌套对象 children 可下钻） */
+        fields: MiotDocTypeField[];
+    }
+
     export interface MiotDocEntry {
         title: string;
         /** 首行逗号后的补充说明 */
@@ -29,11 +55,10 @@ declare module 'virtual:miot-docs' {
         endpoint: string;
         /** 端点 / 降级说明等内容 */
         content: string;
-        params: MiotDocParam[];
-        returns: string;
-        returnsType: string | null;
-        returnsDesc: string;
-        returnsFields: MiotDocTypeField[];
+        /** 参数分组（每个 @param / 签名参数一组，页面按组渲染多张表） */
+        param: MiotDocParamGroup[];
+        /** 返回结构（title 原始类型串 / type 数据体类型 / fields 字段树） */
+        returns: MiotDocReturn;
     }
 
     /** 文件级模块文档（一个 client 文件 → 一个条目） */
