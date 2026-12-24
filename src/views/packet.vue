@@ -29,7 +29,7 @@
                                 </div>
                                 <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.endpoint">{{ selectedEndpoint?.endpoint }}</div>
                                 <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.description">{{ selectedEndpoint?.description }}</div>
-                                <div class="whitespace-pre-line text-sm" v-if="selectedEndpoint?.content">{{ selectedEndpoint?.content }}</div>
+                                <div class="whitespace-pre-wrap text-sm" v-if="selectedEndpoint?.content">{{ selectedEndpoint?.content }}</div>
                             </NAlert>
                             <!-- 参数表：按 @param 组渲染，单组一张 NCard 表，多组多张卡片表 -->
                             <div v-if="selectedEndpoint?.param?.length" class="space-y-4">
@@ -136,7 +136,7 @@
                                 <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.endpoint }}</code>
                             </div>
                             <p v-if="activeFn.description" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.description }}</p>
-                            <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-400">{{ activeFn.content }}</p>
+                            <p class="whitespace-pre-wrap text-sm text-gray-600 dark:text-gray-400">{{ activeFn.content }}</p>
                             <!-- 参数表：按 @param 组渲染，单组一张 NCard 表，多组多张卡片表 -->
                             <div v-if="activeFn.param?.length" class="space-y-4">
                                 <NCard v-for="(group, gi) in activeFn.param" :key="gi" size="small" content-style="padding: 0;" header-style="padding: 8px;">
@@ -177,11 +177,11 @@
                         </div>
                         <div>
                             <div class="mb-1 text-xs text-gray-400">{{ t('packet.requestLabel') }}</div>
-                            <NInput v-model:value="requestText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.requestPlaceholder')" />
+                            <NInput v-model:value="requestText" type="textarea" :autosize="{ minRows: 3, maxRows: 5 }" :placeholder="t('packet.requestPlaceholder')" />
                         </div>
                         <div>
                             <div class="mb-1 text-xs text-gray-400">{{ t('packet.responseLabel') }}</div>
-                            <NInput v-model:value="responseText" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" :placeholder="t('packet.responsePlaceholder')" />
+                            <NInput v-model:value="responseText" type="textarea" :autosize="{ minRows: 5, maxRows: 8 }" :placeholder="t('packet.responsePlaceholder')" />
                         </div>
                         <div v-if="detectedEnc" class="text-xs text-gray-400">
                             {{ t('packet.detectedEnc') }}：<NTag size="tiny" :type="detectedEnc === 'aes' ? 'info' : 'default'">
@@ -418,12 +418,12 @@ function parseDefault(raw: string): unknown {
 
 /** 预填时特殊字段的动态默认值：home_id → 当前家庭；owner_uid / owner_id / home_owner → 当前登录用户 */
 function dynamicDefault(p: MiotDocParam): unknown {
-    if (p.name === 'home_id') {
+    if (p.name === 'home_id' || p.name === 'homeId') {
         const id = Number(homeStore.currentHomeId) ?? '';
         // 类型为数组（number[] 等）→ 单值包成数组
         return p.type.endsWith('[]') ? [id] : id;
     }
-    if (p.name === 'uid' || p.name === 'owner_uid' || p.name === 'owner_id' || p.name === 'home_owner') return getMiotClient().userId;
+    if (p.name === 'uids' || p.name === 'uid' || p.name === 'owner_uid' || p.name === 'owner_id' || p.name === 'home_owner') return p.type.endsWith('[]') ? [getMiotClient().userId] : getMiotClient().userId;
     if (p.name === 'sid' || p.name === 'regist_by') return getMiotClient().sid;
     return undefined;
 }
@@ -510,17 +510,17 @@ async function sendRequest() {
     ok.value = null;
     const t0 = performance.now();
     try {
-        // 优先走 client 封装方法（getMiotClient().homeroom.addHome(...)），无封装则原始直发；
+        // 优先走 client 封装方法，无封装则原始直发；
         // 自定义组 selectedEndpoint 为 null，用 customPath 作为直发路径
         const json = (await resolveApiCall(selectedEndpoint.value, currentData(), isCustom.value ? customPath.value.trim() : '')) as { code?: number; result?: unknown };
         elapsedMs.value = Math.round(performance.now() - t0);
         ok.value = (json.code ?? 0) === 0;
-        resultText.value = JSON.stringify(json, null, 4);
+        resultText.value = JSON.stringify(json);
     } catch (e) {
         elapsedMs.value = Math.round(performance.now() - t0);
         ok.value = false;
         const err = e as { resp?: unknown; content?: unknown; message?: string };
-        resultText.value = err.content ? JSON.stringify(err.content, null, 4) : err.message ?? String(e);
+        resultText.value = err.content ? JSON.stringify(err.content) : err.message ?? String(e);
     } finally {
         sending.value = false;
     }
@@ -612,7 +612,7 @@ async function decryptCaptured() {
             const ssecurity = capturedSsecurity.value || String((auth.credential as { ssecurity?: string }).ssecurity ?? '');
             const ctx = buildCtx(params, ssecurity);
             const content = await parseMiotContent<unknown>(responseText.value.trim(), ctx);
-            responseDataText.value = typeof content === 'string' ? content : JSON.stringify(content, null, 4);
+            responseDataText.value = typeof content === 'string' ? content : JSON.stringify(content);
         }
         msg.success(t('packet.decryptOk'));
     } catch (e) {

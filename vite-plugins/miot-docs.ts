@@ -135,7 +135,8 @@ function parseCommentMeta(commentRaw: string, fallback: string): { title: string
         const trimmed = commentLines[l]!.trim();
         if (trimmed === '*/' || trimmed === '/**') break;
         if (trimmed.startsWith('* @param') || trimmed.startsWith('*@param') || trimmed.startsWith('* @returns') || trimmed.startsWith('*@returns')) break;
-        const text = trimmed.replace(/^\*\s*/, '').trim();
+        // 行首缩进保留（流程图对齐用，如 `   POST ...` 与 ① 对齐），仅剥 `*` 及其后一个空格、去尾部空白
+        const text = trimmed.replace(/^\*\s?/, '').replace(/\s+$/, '');
         // 跳过业务首行（title）和端点行（endpoint 单独展示）
         if (!text || l === 1 || text.startsWith('端点')) continue;
         contentParts.push(text);
@@ -186,8 +187,8 @@ function loadTypeAliases(): void {
     TYPE_ALIASES_LOADED = true;
 }
 
-/** 类型字段下钻深度：数据体 → 嵌套对象 → 嵌套对象（3 层，再深避免噪音） */
-const MAX_TYPE_DEPTH = 2;
+/** 类型字段下钻深度：数据体 → 嵌套对象 → 嵌套对象 → 嵌套对象（4 层，覆盖 items → consumes_data → details 类三层嵌套；再深避免噪音） */
+const MAX_TYPE_DEPTH = 3;
 
 /** 类型引用：`HomeInfo[]` / `HomeInfo | null` / `HomeInfo` → HomeInfo */
 function extractTypeRef(type: string): string | null {
@@ -268,6 +269,13 @@ function resolveInlineFields(body: string, depth = 0, stack: Set<string> = new S
             }
             fields.push({ name: fieldName, type: 'object', desc, default: null, optional, enumValues: undefined, children });
             li = inlineEnd + 1;
+            continue;
+        }
+        // 元组 / 多行数组：items: [ … ];（简单字段正则认不出跨行值，先试）
+        const tuple = parseTupleField(bodyLines, li, depth, stack);
+        if (tuple) {
+            fields.push(tuple.field);
+            li = tuple.end;
             continue;
         }
         // 简单字段：name: type,  或  name?: type,
@@ -396,6 +404,13 @@ function resolveTypeFields(name: string, depth = 0, stack: Set<string> = new Set
                 }
                 fields.push({ name: fieldName, type: 'object', desc, default: fieldDefault, optional, enumValues: undefined, children });
                 li = inlineEnd + 1;
+                continue;
+            }
+            // 元组 / 多行数组：items: [ … ];（简单字段正则认不出跨行值，先试）
+            const tuple = parseTupleField(bodyLines, li, depth, stack);
+            if (tuple) {
+                fields.push(tuple.field);
+                li = tuple.end;
                 continue;
             }
             // 简单字段：name: type,  或  name?: type,
@@ -580,6 +595,87 @@ function parseInlineFields(type: string, defaults: Record<string, string> | null
 }
 
 /**
+ * 元组 / 多行数组字段解析（`items: [` … `];` 或单行 `items: [A, B];`）：
+ *   - 成员行可各带 JSDoc 注释描述（如 耗材不足 / 耗材充足），按成员顺序并入字段 desc；
+ *   - 唯一成员类型 → Type[]；多类型 → A | B；
+ *   - children 取首个成员类型的字段树（depth / stack 同语义）。
+ */
+function parseTupleField(bodyLines: string[], li: number, depth: number, stack: Set<string>): { field: MiotDocTypeField; end: number } | null {
+    // 单行：`items: [A, B];`（成员内再出现 [ 会交给逐字符配对，这里按 [^[\]]* 限制）
+    const inline = bodyLines[li]!.match(/^\s*(\w+)(\??)\s*:\s*\[([^\[\]]*)\][;,]?\s*$/);
+    if (inline) {
+        const members = inline[3]!.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
+        if (!members.length) return null;
+        return tupleField(inline[1]!, inline[2] === '?', members, bodyLines, li, depth, stack, null);
+    }
+    // 多行起始行：`items: [`
+    const start = bodyLines[li]!.match(/^\s*(\w+)(\??)\s*:\s*\[$/);
+    if (!start) return null;
+    // 括号配对找闭合行，收尾 `];` 或 `],`
+    let bracketDepth = 1;
+    let end = li + 1;
+    while (end < bodyLines.length && bracketDepth > 0) {
+        for (const ch of bodyLines[end]!) {
+            if (ch === '[') bracketDepth++;
+            else if (ch === ']') bracketDepth--;
+        }
+        if (bracketDepth === 0) break;
+        end++;
+    }
+    if (end >= bodyLines.length) return null;
+    // 成员文本（去注释行后按逗号 / 分号切）
+    const members = bodyLines.slice(li + 1, end)
+        .join('\n')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .split(/[;,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    if (!members.length) return null;
+    return tupleField(start[1]!, start[2] === '?', members, bodyLines, li, depth, stack, end);
+}
+
+/** 元组字段收尾：类型归一 / 描述收集 / children 下钻；closeRow=null 为单行（end=li+1），否则 end=closeRow+1 */
+function tupleField(name: string, optional: boolean, members: string[], bodyLines: string[], li: number, depth: number, stack: Set<string>, closeRow: number | null): { field: MiotDocTypeField; end: number } {
+    // 字段描述：字段行上方 /** */ 注释
+    let desc = '';
+    {
+        let prev = li - 1;
+        while (prev >= 0) {
+            const pt = bodyLines[prev]!.trim();
+            if (pt.startsWith('/**')) {
+                desc = pt.replace(/^\/\*\*?\s*/, '').replace(/\s*\*\/\s*$/, '').trim();
+                break;
+            }
+            if (pt && !pt.startsWith('*')) break;
+            prev--;
+        }
+    }
+    // 成员注释（按成员顺序）：从字段行扫到闭合行（单行为同行自身），收集各注释行
+    const memberDescs: string[] = [];
+    for (let m = li + 1; m < (closeRow === null ? li + 1 : closeRow + 1); m++) {
+        const t = bodyLines[m]!.trim();
+        if (t.startsWith('/**')) memberDescs.push(t.replace(/^\/\*\*?\s*/, '').replace(/\s*\*\/\s*$/, '').trim());
+    }
+    if (memberDescs.length) desc = desc ? `${desc}（${memberDescs.join(' / ')}）` : `（${memberDescs.join(' / ')}）`;
+    // 类型：唯一成员 → Type[]；多类型 → A | B
+    const uniq = [...new Set(members)];
+    const type = uniq.length === 1 ? `${uniq[0]}[]` : uniq.join(' | ');
+    // children：首个成员类型下钻（同 resolveTypeFields 的具名引用解析）
+    const children: MiotDocTypeField[] = [];
+    if (depth < MAX_TYPE_DEPTH) {
+        const ref = extractTypeRef(uniq[0]!);
+        if (ref) {
+            const childFields = resolveTypeFields(ref, depth + 1, new Set([...stack, name]));
+            if (childFields?.length) children.push(...childFields);
+        }
+    }
+    return {
+        field: { name, type: normalizeUnionType(type), desc, default: null, optional, enumValues: undefined, children },
+        end: closeRow === null ? li + 1 : closeRow + 1,
+    };
+}
+
+/**
  * 解析数据类型：`Promise<MiotResult<HomeList>>` → HomeList；
  * 数组形式 `Promise<MiotResult<RoomInfo[]>>` → RoomInfo[]（保留 [] 标记，
  * 展示时标明返回是数组格式，字段解析时再剥掉 [] 按元素类型取 interface 字段）
@@ -756,6 +852,19 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         // 剥掉数组尾巴（X[] → X），按元素 interface 解析字段（数组返回的元素即该类型）
         const baseType = returnsType?.replace(/\[\]+$/, '') ?? null;
         const elementFields = baseType ? (resolveTypeFields(baseType) ?? []) : [];
+        // 内联对象提取（interface 解析落空时）：`Record<string, { a: number; ... }>` 或直接 `{ ... }`
+        //   分号分隔归一化为逗号后统一走 parseInlineFields（分号式 `{ a: number; b: string }` 与
+        //   逗号式 `{ a: number, b: string }` 都收；行式多行注释另有 resolveInlineFields 兜底）
+        function extractInlineReturnFields(raw: string): MiotDocTypeField[] {
+            // 剥壳：Promise<MiotResult< 前缀（内层不管类型名还是直接对象）与尾部 >（多于一个，如 X[]）
+            const inner = raw.replace(/^Promise<(?:[\w$]+<)?MiotResult</, '').replace(/>+$/, '');
+            let body = inner.trim();
+            const rec = body.match(/^Record<string,\s*([\s\S]*)$/);
+            if (rec) body = rec[1]!.trim();
+            if (!body.startsWith('{') || !body.endsWith('}')) return [];
+            return parseInlineFields('{' + body.slice(1, -1).replace(/;/g, ',') + '}').map((f) => ({ name: f.name, type: f.type, desc: f.desc, children: [] }));
+        }
+        const inlineReturnFields = elementFields.length ? [] : extractInlineReturnFields(returns);
         // 数组返回（X[]）：顶层合成「数组」行（type 带 [] 明确数组格式），children 为单个元素的字段树，展开下钻
         const isArrayReturn = !!returnsType && returnsType.endsWith('[]');
         const returnsFields = isArrayReturn && (elementFields.length || baseType)
@@ -779,12 +888,14 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
                 }
             }
         }
-        // 优先级：手动子字段行 > interface 解析字段 > 标量伪字段
+        // 优先级：手动子字段行 > interface 解析字段 > 内联对象提取字段 > 标量伪字段
         const finalReturnsFields = returnsInlineFields.length
             ? returnsInlineFields
             : (returnsFields.length
                 ? returnsFields
-                : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', pseudo: true, children: [] }] : []));
+                : (inlineReturnFields.length
+                    ? inlineReturnFields
+                    : (returnsDesc ? [{ name: returnsDesc, type: returnsType ?? '', desc: '', pseudo: true, children: [] }] : [])));
         // returns 收拢为对象：title（原始类型串）/ description / type（解析的数据体类型）/ fields（字段树，走上面优先级链）
         const returnsObj = {
             title: returns,
