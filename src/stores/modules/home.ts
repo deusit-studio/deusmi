@@ -1,10 +1,20 @@
 import { defineStore } from 'pinia';
 import { currentPosition, getDistance } from '@/utils/tools';
 import { useDeviceStore } from './device';
-import { getMiotClient, type HomeInfo, type RoomInfo, type OrderInfo, type HomeEnvData } from '@deusmi/miot';
+import { getMiotClient, type HomeInfo, type RoomInfo, type HomeEnvData, type EnvInfo, type CityEnvInfo, type UnionOrder } from '@deusmi/miot';
+
+/** 房间（内联附加 smh.get_home_env_data 返回的 env_info，不改 SDK 的 RoomInfo） */
+type RoomWithEnv = RoomInfo & { env_info?: EnvInfo };
+
+/** 家庭（内联附加 smh.get_home_env_data 返回的 env_info / city_env_info，不改 SDK 的 HomeInfo） */
+type HomeWithEnv = HomeInfo & {
+    env_info?: EnvInfo;
+    city_env_info?: CityEnvInfo;
+    roomlist: RoomWithEnv[];
+};
 
 export interface HomeState {
-    list: HomeInfo[];
+    list: HomeWithEnv[];
     /** 当前选中家庭 id */
     currentHomeId: string | number | null;
     /** 当前选中房间 id */
@@ -21,7 +31,7 @@ export interface HomeState {
  *   - 房间 dids：did_order 为 null/undefined 时保持房间原有设备顺序；否则按 did_order 顺序
  *     重排，未在 did_order 中出现的 did 保持原相对顺序追加在后。
  */
-function sortRooms(home: HomeInfo, order: OrderInfo | undefined): HomeInfo {
+function sortRooms(home: HomeInfo, order: UnionOrder | undefined): HomeInfo {
     if (!order) return home;
     const roomOrder = order.room_order_v2 ?? order.room_order ?? [];
     const idxByRoom = new Map<string, number>(roomOrder.map((r, i) => [String(r.room_id), i]));
@@ -73,7 +83,7 @@ export const useHomeStore = defineStore('home', {
     }),
 
     getters: {
-        currentHome(state): HomeInfo | null {
+        currentHome(state): HomeWithEnv | null {
             return state.list.find((home) => home.id === state.currentHomeId) ?? state.list[0] ?? null;
         },
         /** 当前家庭的 front_order_v2（全屋 tab 展示的设备 did 顺序，null = 无排序数据） */
@@ -81,7 +91,7 @@ export const useHomeStore = defineStore('home', {
             const info = state.unionOrder?.info?.find((o) => String(o.home_id) === String(state.currentHomeId));
             return info?.front_order_v2?.map(String) ?? null;
         },
-        rooms(): RoomInfo[] {
+        rooms(): RoomWithEnv[] {
             return this.currentHome?.roomlist ?? [];
         },
     },
@@ -91,10 +101,10 @@ export const useHomeStore = defineStore('home', {
         async load() {
             try {
                 // 一次获取所有家庭的房间排序（info[] 每条一个家庭：home_id + room_order）
-                const homelist = (await getMiotClient().homeroom.getHome({limit:3})).result?.homelist ?? [];
+                const homelist = (await getMiotClient().homeroom.getHome()).result?.homelist ?? [];
 
                 // console.log(1111)
-                console.log(await getMiotClient().homeroom.getDevRoomPage())
+                // console.log(await getMiotClient().homeroom.getDevRoomPage())
                 // console.log(await getMiotClient().homeroom.addHome({name:'test'}))
                 // console.log(await getMiotClient().homeroom.getHome({limit:3}))
                 // console.log(await getMiotClient().homeroom.getHome({limit:1}))
@@ -104,10 +114,10 @@ export const useHomeStore = defineStore('home', {
                 // console.log(await getMiotClient().smh.getDashboardStatus( {home_id:'739001696385'}))
                 // console.log(1111)
 
-                const orderList = (await getMiotClient().home.getUnionOrder({ home_id: homelist.map(home => home.id), owner_uid: homelist[0]?.uid ?? '' })).result?.info ?? [];
+                const orderList = (await getMiotClient().home.getUnionOrder({ home_id: homelist.map(home => Number(home.id)), owner_uid: homelist[0]?.uid ?? '' })).result?.info ?? [];
 
                 // 每个家庭按 union_order 排序；did_order 为 null 的房间保持原设备顺序
-                const orderByHome = new Map<string, OrderInfo>();
+                const orderByHome = new Map<string, UnionOrder>();
                 for (const order of orderList) {
                     if (order.home_id != null) orderByHome.set(String(order.home_id), order);
                 }

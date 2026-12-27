@@ -24,7 +24,7 @@ export const layoutRoutes: RouteRecordRaw[] = [
         path: 'packet',
         name: 'Packet',
         component: () => import('@/views/packet.vue'),
-        meta: { title: { 'zh-CN': '调试接口', 'en-US': 'Debug API' }, icon: 'mdi:api', fullPath: '/packet', sort: 3 },
+        meta: { title: { 'zh-CN': '调试接口', 'en-US': 'Debug' }, icon: 'mdi:api', fullPath: '/packet', sort: 3 },
     },
     // 底部固定菜单（通知 / 设置）：常驻路由，bottom 标记为侧边栏底部菜单
     {

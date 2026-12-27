@@ -102,24 +102,16 @@
                     <div class="w-56 shrink-0 border-r border-gray-200 dark:border-gray-700">
                         <NScrollbar style="height: 100%">
                         <div v-for="mod in docModules" :key="mod.fileName" class="mb-1 pr-3">
-                            <div class="px-2 py-1.5 cursor-pointer rounded hover:bg-gray-100 dark:hover:bg-gray-700"
-                                :class="{ 'bg-gray-100 dark:bg-gray-700': openModule === mod.fileName }"
-                                @click="toggleModule(mod.fileName)">
+                            <div class="px-2 py-1.5 cursor-pointer rounded hover:bg-gray-100 dark:hover:bg-gray-700" :class="{ 'bg-gray-100 dark:bg-gray-700': openModule === mod.fileName }" @click="toggleModule(mod.fileName)">
                                 <div class="flex items-center gap-1 text-sm font-medium">
-                                    <span class="i-line:chevron-right text-xs transition-transform"
-                                        :class="{ 'rotate-90': openModule === mod.fileName }"></span>
+                                    <span class="i-line:chevron-right text-xs transition-transform" :class="{ 'rotate-90': openModule === mod.fileName }"></span>
                                     <span>{{ mod.fileName }}</span>
                                 </div>
                                 <div class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">{{ mod.title }}</div>
                             </div>
                             <!-- 方法列表 -->
                             <div v-if="openModule === mod.fileName" class="ml-5 mt-0.5 border-l border-gray-200 dark:border-gray-700">
-                                <div v-for="fn in mod.modules" :key="fn.name"
-                                    class="px-2 py-1 text-xs cursor-pointer truncate rounded hover:bg-gray-100 dark:hover:bg-gray-700"
-                                    :class="activeFn?.name === fn.name ? 'font-medium text-[var(--primary)]' : ''"
-                                    @click="selectDocFn(mod, fn)">
-                                    {{ fn.title }}
-                                </div>
+                                <div v-for="fn in mod.modules" :key="fn.name" class="px-2 py-1 text-xs cursor-pointer truncate rounded hover:bg-gray-100 dark:hover:bg-gray-700" :class="activeFn?.name === fn.name ? 'font-medium text-[var(--primary)]' : ''" @click="selectDocFn(mod, fn)">{{ fn.title }}</div>
                             </div>
                         </div>
                         </NScrollbar>
@@ -150,6 +142,7 @@
                             <div v-if="activeFn.returns.title">
                                 <span class="text-xs text-gray-400">返回</span>
                                 <code class="ml-2 rounded bg-gray-100 px-2 py-0.5 text-sm dark:bg-gray-800">{{ activeFn.returns.title }}</code>
+                                <span class="text-xs text-gray-400 ml-2">{{ activeFn.returns.description }}</span>
                             </div>
                             <!-- 返回字段详情（嵌套对象可展开下钻） -->
                             <div v-if="activeFn.returns.fields.length" class="space-y-1">

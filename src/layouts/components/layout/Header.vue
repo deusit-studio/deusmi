@@ -26,7 +26,7 @@
                 <span>{{ homeStore.currentHome.city_env_info.city_name }}</span>
                 <span class="text-slate-300 dark:text-slate-400">·</span>
                 <span>{{ homeStore.currentHome.city_env_info.weather }}</span>
-                <img :src="String(homeStore.currentHome.city_env_info.is_daytime?homeStore.currentHome.city_env_info.front_icon_rise:homeStore.currentHome.city_env_info.front_icon_set)" class="w-7 h-7" />
+                <img :src="String(homeStore.currentHome.city_env_info.is_daytime=='true'?homeStore.currentHome.city_env_info.front_icon_rise:homeStore.currentHome.city_env_info.front_icon_set)" class="w-7 h-7" />
                 <span>{{ homeStore.currentHome.city_env_info.temp }}°</span>
                 <div class="h-4 w-px bg-slate-400 dark:bg-white/40" />
                 <n-time :time="Number(homeStore.currentHome.city_env_info.sunrise_time)" format="HH:mm" unix />

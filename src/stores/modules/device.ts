@@ -88,7 +88,7 @@ export const useDeviceStore = defineStore('device', {
 
         /** 重命名设备（云端操作） */
         async renameDevice(id: string, name: string) {
-            await getMiotClient().device.renameDevice(id, name);
+            await getMiotClient().home.renameDevice({ did: id, name });
             const d = this.list?.find((x) => x.did === id);
             if (d) d.name = name;
             if (this.selectedDevice?.did === id) this.selectedDevice = { ...this.selectedDevice, name };
