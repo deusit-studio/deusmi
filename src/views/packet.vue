@@ -208,13 +208,13 @@ import { useI18n } from '../composables/useI18n';
 import { useAuthStore } from '../stores/modules/auth.ts';
 import { useHomeStore } from '../stores/modules/home.ts';
 import { useThemeStore } from '../stores/modules/theme.ts';
-import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext } from '@deusmi/miot';
+import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext, type MiotResult, type HttpResponse } from '@deusmi/miot';
 import { MIOT_DOCS, type MiotDocEntry, type MiotDocModule, type MiotDocTypeField, type MiotDocParam } from 'virtual:miot-docs';
 import { copyText } from '../utils/tools';
 console.log(MIOT_DOCS)
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
 const API_MODULES = [
-    'home', 'homeroom', 'device', 'smh', 'scene',
+    'miotspec', 'device', 'homeroom', 'home', 'family', 'home', 'smh', 'scene',
     'auth', 'user', 'camera', 'share', 'product', 'group',
     'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
 ];
@@ -505,11 +505,21 @@ async function sendRequest() {
     try {
         // 优先走 client 封装方法，无封装则原始直发；
         // 自定义组 selectedEndpoint 为 null，用 customPath 作为直发路径
-        const json = (await resolveApiCall(selectedEndpoint.value, currentData(), isCustom.value ? customPath.value.trim() : '')) as { code?: number; result?: unknown };
+        const json = (await resolveApiCall(selectedEndpoint.value, currentData(), isCustom.value ? customPath.value.trim() : '')) as MiotResult | HttpResponse;
+        if (selectedEndpoint.value?.isMiotRequest) {
+            ok.value = (json.code ?? 0) === 0;
+            resultText.value = JSON.stringify(json);
+        } else {
+            // 非 miotPost 直连（get / post 等）返回 HttpResponse，取其 content 预览
+            const resp = json as HttpResponse;
+            ok.value = (resp.code ?? 200) === 200;
+            resultText.value = JSON.stringify(resp.content ?? json);
+        }
+        console.log(selectedEndpoint)
+        console.log(json)
         elapsedMs.value = Math.round(performance.now() - t0);
-        ok.value = (json.code ?? 0) === 0;
-        resultText.value = JSON.stringify(json);
     } catch (e) {
+        console.log(e)
         elapsedMs.value = Math.round(performance.now() - t0);
         ok.value = false;
         const err = e as { resp?: unknown; content?: unknown; message?: string };

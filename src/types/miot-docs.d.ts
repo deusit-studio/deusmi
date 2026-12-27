@@ -42,6 +42,8 @@ declare module 'virtual:miot-docs' {
         description: string;
         /** 数据体类型（HomeList） */
         type: string | null;
+        /** 是否 MiotResult 包装返回（带 code/result 结构的接口） */
+        isMiotResult: boolean;
         /** 数据体字段详情（嵌套对象 children 可下钻） */
         fields: MiotDocTypeField[];
     }
@@ -53,6 +55,8 @@ declare module 'virtual:miot-docs' {
         name: string;
         module: string;
         endpoint: string;
+        /** 是否走 miotPost / miotPostPage（签名 + 加密的米家请求，返回 MiotResult 包装）；get / post 直连为 false */
+        isMiotRequest: boolean;
         /** 端点 / 降级说明等内容 */
         content: string;
         /** 参数分组（每个 @param / 签名参数一组，页面按组渲染多张表） */

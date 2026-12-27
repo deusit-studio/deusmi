@@ -31,7 +31,8 @@
         { "url": "https://sts.api.io.mi.com" },
         { "url": "https://sts.api.mijia.tech" },
         { "url": "https://*.lp.account.xiaomi.com" },
-        { "url": "https://miot-spec.org" }
+        { "url": "https://miot-spec.org" },
+        { "url": "http://miot-spec.org" }
       ]
     },
     {

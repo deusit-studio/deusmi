@@ -54,6 +54,8 @@ export interface MiotDocReturn {
     description: string;
     /** 数据体类型（HomeList） */
     type: string | null;
+    /** 是否 MiotResult 包装返回（带 code/result 结构的接口；反引号式或普通文本式 @returns 均可识别） */
+    isMiotResult: boolean;
     /** 数据体字段详情（嵌套对象 children 可下钻） */
     fields: MiotDocTypeField[];
 }
@@ -66,6 +68,8 @@ export interface MiotDocEntry {
     name: string;
     module: string;
     endpoint: string;
+    /** 是否走 miotPost / miotPostPage（签名 + 加密的米家请求，返回 MiotResult 包装）；get / post 直连（miotspec.org、passport 等）为 false */
+    isMiotRequest: boolean;
     /** 端点 / 降级说明等内容（业务首行已拆为 title + description） */
     content: string;
     /** 参数分组（每个 @param / 签名参数一组，页面按组渲染多张表） */
@@ -698,6 +702,37 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
     const results: MiotDocEntry[] = [];
     let i = 0;
 
+    // 预扫描：直接调用 miotPost / miotPostPage 的函数名（isMiotRequest 间接调用判定用：
+    // 如 family.ts 的 postFamily 包装，导出方法经它走 miotPost）
+    const miotHelperFns = new Set<string>();
+    const allFnNames = new Set<string>();
+    {
+        const re = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*(?:<[^>]*>)?\s*\(/gm;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(src)) !== null) {
+            allFnNames.add(m[1]!);
+            // 从声明行做花括号配对，取函数体
+            let depth = 0;
+            let opened = false;
+            let e = m.index!;
+            let lineStart = src.lastIndexOf('\n', m.index!) + 1;
+            let lineEnd = src.indexOf('\n', m.index!);
+            while (e < src.length && !(opened && depth === 0)) {
+                const seg = src.slice(lineStart, lineEnd === -1 ? src.length : lineEnd);
+                for (const ch of seg) {
+                    if (ch === '{') { depth++; opened = true; }
+                    else if (ch === '}') depth--;
+                }
+                if (opened && depth === 0) break;
+                lineStart = lineEnd + 1;
+                lineEnd = src.indexOf('\n', lineStart);
+                e = lineEnd === -1 ? src.length : lineEnd;
+            }
+            const body = src.slice(m.index!, e);
+            if (/\bmiotPost(?:Page)?\s*</.test(body)) miotHelperFns.add(m[1]!);
+        }
+    }
+
     while (i < lines.length) {
         const declMatch = lines[i].match(/^export\s+(?:async\s+)?function\s+(\w+)\s*\(/);
         if (!declMatch) { i++; continue; }
@@ -709,6 +744,26 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         while (sigEnd < lines.length && !lines[sigEnd].includes(')')) sigEnd++;
         const signature = lines.slice(i, sigEnd + 1).join(' ').match(/\(([\s\S]*)\)\s*:/)?.[1] ?? '';
 
+        // 函数体（声明行到配对闭合花括号）：isMiotRequest 按实际调用的请求函数判定
+        // （miotPost / miotPostPage = 签名 + 加密的米家请求；get / post 直连为 false）
+        // 注意：声明行签名里的默认值 {} 是一对，计数平衡，首个深度归零行即函数体闭合
+        let bodyEnd = i;
+        let braceDepth = 0;
+        let opened = false;
+        while (bodyEnd < lines.length) {
+            for (const ch of lines[bodyEnd]!) {
+                if (ch === '{') { braceDepth++; opened = true; }
+                else if (ch === '}') braceDepth--;
+            }
+            if (opened && braceDepth === 0) break;
+            bodyEnd++;
+        }
+        const body = lines.slice(i, bodyEnd + 1).join('\n');
+        // 直接调 miotPost，或经本文件的 miot helper（如 postFamily）间接调
+        const isMiotRequest =
+            /\bmiotPost(?:Page)?\s*</.test(body) ||
+            [...miotHelperFns].some((h) => new RegExp(`\\b${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(`).test(body));
+
         // 向上找 /** ... */ 注释块
         let cEnd = i - 1;
         while (cEnd >= 0 && !lines[cEnd].trim()) cEnd--;
@@ -719,8 +774,8 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         const commentRaw = lines.slice(blockStart, cEnd + 1).join('\n');
         const commentLines = commentRaw.split('\n');
 
-        // 提取端点 URL
-        const endpointMatch = commentRaw.match(/\/[\w/.\\-]+(?:\/[\w/.\\-]+)*/);
+        // 提取端点 URL（兼容带协议的绝对地址 http(s)://host/path，无协议相对路径 /v2/... 照旧）
+        const endpointMatch = commentRaw.match(/(?:https?:\/\/[\w.-]+)?\/[\w/.\\-]+(?:\/[\w/.\\-]+)*/);
 
         // 提取 title / description / content（文件头注释同样走这套规则）
         const { title, description, content } = parseCommentMeta(commentRaw, fnName);
@@ -849,6 +904,8 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
         // 说明位首尾括号都剥（「（家庭 id）」→「家庭 id」，避免伪字段名带孤立括号）
         const returnsDesc = (returnsMatch?.[2] ?? '').replace(/^[（(-\s]+/, '').replace(/[）)\s]+$/, '').trim();
         const returnsType = returns ? parseDataType(returns) : null;
+        // 是否 MiotResult 包装返回（Promise<MiotResult<HomeList>> → true；Device[] / void / MiCredential 等 → false）
+        const isMiotResult = /MiotResult\s*</.test(returns);
         // 剥掉数组尾巴（X[] → X），按元素 interface 解析字段（数组返回的元素即该类型）
         const baseType = returnsType?.replace(/\[\]+$/, '') ?? null;
         const elementFields = baseType ? (resolveTypeFields(baseType) ?? []) : [];
@@ -901,6 +958,7 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
             title: returns,
             description: returnsDesc,
             type: returnsType,
+            isMiotResult,
             fields: finalReturnsFields,
         };
 
@@ -910,6 +968,7 @@ function parseClientFile(fileName: string): MiotDocEntry[] {
             name: fnName,
             module,
             endpoint: endpointMatch?.[0] ?? '',
+            isMiotRequest,
             content,
             param: groups,
             returns: returnsObj,
