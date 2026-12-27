@@ -506,17 +506,8 @@ async function sendRequest() {
         // 优先走 client 封装方法，无封装则原始直发；
         // 自定义组 selectedEndpoint 为 null，用 customPath 作为直发路径
         const json = (await resolveApiCall(selectedEndpoint.value, currentData(), isCustom.value ? customPath.value.trim() : '')) as MiotResult | HttpResponse;
-        if (selectedEndpoint.value?.isMiotRequest) {
-            ok.value = (json.code ?? 0) === 0;
-            resultText.value = JSON.stringify(json);
-        } else {
-            // 非 miotPost 直连（get / post 等）返回 HttpResponse，取其 content 预览
-            const resp = json as HttpResponse;
-            ok.value = (resp.code ?? 200) === 200;
-            resultText.value = JSON.stringify(resp.content ?? json);
-        }
-        console.log(selectedEndpoint)
-        console.log(json)
+        ok.value = (json.code ?? 200) === (selectedEndpoint.value?.isMiotRequest?0:200);
+        resultText.value = JSON.stringify(json);
         elapsedMs.value = Math.round(performance.now() - t0);
     } catch (e) {
         console.log(e)
