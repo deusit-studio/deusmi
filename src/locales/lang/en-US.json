@@ -185,7 +185,7 @@
     "copyMethodTip": "Click to copy method name",
     "copyFailed": "Copy failed, please copy manually",
     "tabDocs": "API Docs",
-    "tabSpec": "Spec basics",
+    "tabBasic": "Basic Info",
     "paramName": "Param",
     "paramDesc": "Description",
     "paramDefault": "Default",
