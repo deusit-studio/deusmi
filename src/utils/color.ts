@@ -87,6 +87,7 @@ export function injectColorVars(hex: string, isDark: boolean) {
         --brand-9: ${p[9]};
         --brand-10: ${p[10]};
         --primary: ${p[6]};
+        --primary-contrast: ${readableTextColor(p[6])};
     }`
     document.head.appendChild(styleEl)
 }

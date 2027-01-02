@@ -21,10 +21,10 @@ export const layoutRoutes: RouteRecordRaw[] = [
         meta: { title: { 'zh-CN': '场景管理', 'en-US': 'Scenes' }, icon: 'mdi:cube-scan', fullPath: '/scenes', sort: 2 },
     },
     {
-        path: 'packet',
-        name: 'Packet',
-        component: () => import('@/views/packet.vue'),
-        meta: { title: { 'zh-CN': '调试接口', 'en-US': 'Debug' }, icon: 'mdi:api', fullPath: '/packet', sort: 3 },
+        path: 'debug',
+        name: 'Debug',
+        component: () => import('@/views/debug.vue'),
+        meta: { title: { 'zh-CN': '调试接口', 'en-US': 'Debug' }, icon: 'mdi:api', fullPath: '/debug', sort: 3 },
     },
     // 底部固定菜单（通知 / 设置）：常驻路由，bottom 标记为侧边栏底部菜单
     {

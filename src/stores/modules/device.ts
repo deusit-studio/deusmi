@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { getMiotClient, loadSpecsFor, enrichDevice, type DeviceInfo, type MiotDeviceRaw } from '@deusmi/miot';
+import { getMiotClient, type DeviceInfo } from '@deusmi/miot';
 import { useHomeStore } from './home';
 
 /** 设备模块的 State 类型 */
@@ -50,8 +50,7 @@ export const useDeviceStore = defineStore('device', {
                     for (const d of r.dids ?? []) locMap.set(d, { roomName: r.name, roomId: r.id, homeId: h.id, homeName: h.name });
                 }
             }
-            await loadSpecsFor(raw as MiotDeviceRaw[]);
-            this.list = raw.map((r) => enrichDevice(r, locMap.get(r.did) ?? { roomName: 'Unknown' }));
+            this.list = raw;
         },
 
         /** 乐观更新设备状态并提交（patch 为 { [prop.key]: value }） */

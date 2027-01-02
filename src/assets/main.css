@@ -31,8 +31,7 @@ textarea {
   user-select: auto;
 }
 
-/* 窗口失焦时，抹掉 Naive UI 按钮的 :hover / :focus / :active 视觉状态，
-   避免最小化后按钮"卡"在悬停样式上 */
+/* 窗口失焦时，抹掉 Naive UI 按钮的 :hover / :focus / :active 视觉状态，避免最小化后按钮"卡"在悬停样式上 */
 html.window-blurred .n-button:hover,
 html.window-blurred .n-button:focus,
 html.window-blurred .n-button:active {
@@ -51,3 +50,8 @@ html.window-blurred .n-button:active {
 .n-radio__label {
     margin-top: -1.2px;
 }
+
+/*::selection {
+    background-color: color-mix(in srgb, var(--primary, #2080f0) 40%, transparent);
+    color: var(--primary-contrast, #fff);
+}*/

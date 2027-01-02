@@ -14,7 +14,9 @@
     "none": "No data",
     "retry": "Retry",
     "loading": "Loading",
-    "tip": "Tip"
+    "tip": "Tip",
+    "copy": "Copy",
+    "copied": "Copied"
   },
   "titlebar": {
     "about": "About",
@@ -83,7 +85,6 @@
     "wholeHouse": "Whole House",
     "temp": "Temp",
     "pm25": "PM2.5",
-    "humidity": "Humidity",
     "co2": "CO₂",
     "hcho": "HCHO",
     "pm25Worst": "PM2.5 Peak",
@@ -174,18 +175,17 @@
     "createFirst": "Create your first scene",
     "deleteConfirm": "Delete \"{name}\"?"
   },
-  "packet": {
+  "debug": {
     "title": "Debug API",
     "loginFirst": "Login required to debug",
+    "tabBasic": "Basic Info",
     "tabSend": "API Test",
-    "tabDecrypt": "Decrypt capture",
+    "tabDocs": "API Docs",
+    "tabPacket": "Decrypt capture",
     "custom": "Custom",
-    "copied": "Copied",
     "copyJson": "Copy JSON",
     "copyMethodTip": "Click to copy method name",
     "copyFailed": "Copy failed, please copy manually",
-    "tabDocs": "API Docs",
-    "tabBasic": "Basic Info",
     "paramName": "Param",
     "paramDesc": "Description",
     "paramDefault": "Default",
@@ -215,7 +215,8 @@
     "requestResult": "Request decrypted",
     "responseResult": "Response decrypted",
     "decryptResult": "Decrypted data",
-    "responseNeedRequest": "Response-only decryption needs the request body for key derivation; please fill in both"
+    "responseNeedRequest": "Response-only decryption needs the request body for key derivation; please fill in both",
+    "paramRequiredMissing": "Required params: {params} not filled, please complete them and retry"
   },
   "notifications": {
     "title": "Notifications",

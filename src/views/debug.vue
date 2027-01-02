@@ -1,14 +1,13 @@
 <template>
-    <!-- 全局 user-select: none，调试页需开放文本选择 -->
-    <div class="p-6 pb-0 space-y-4 pkt-selectable">
+    <div class="p-6 pb-0 space-y-4">
         <div class="flex items-center justify-between mb-3">
-            <h1 class="text-xl font-semibold">{{ t('packet.title') }}</h1>
-            <NTag v-if="notLoggedIn" size="small" type="warning">{{ t('packet.loginFirst') }}</NTag>
+            <h1 class="text-xl font-semibold">{{ t('debug.title') }}</h1>
+            <NTag v-if="notLoggedIn" size="small" type="warning">{{ t('debug.loginFirst') }}</NTag>
         </div>
 
         <NTabs v-model:value="tab" type="line" animated pane-style="--n-pane-padding-top: 0px;" pane-wrapper-class="pt-3" pane-class="h-[calc(100vh-12.75rem)] overflow-auto">
             <!-- ================= 基础信息定义 ================= -->
-            <NTabPane name="basic" :tab="t('packet.tabBasic')" >
+            <NTabPane name="basic" :tab="t('debug.tabBasic')" >
                 <NScrollbar class="h-full" contentClass="space-y-3">
                         <NCard size="small" title="基础字段定义" :bordered="true">
                             <div class="text-sm leading-7 text-gray-600 dark:text-gray-400">
@@ -16,7 +15,7 @@
                                     <li><b>model</b>：产品模型——包含 product_id、产品名称、厂商、能力模板（model 类别）归属<br/>平台按 model 匹配品类自动化测试用例与 UI 模板<br/>主要由“企业标识”、“产品类型”以及“产品型号”这三部分组成<br/>例如“xiaomi.lock.demo”所代表的含义是：企业标识为 xiaomi，产品类型是锁 (lock)，产品型号为 demo 的产品</li>
                                     <li><b>pid</b>：产品 ID——产品的唯一数字标识</li>
                                     <li><b>did</b>：设备 ID——设备的唯一标识，用于精准识别某一具体设备</li>
-                                    <li><b>iid</b>：实例 ID——Instance ID。用于区分不同实例，数据类型为整型(int)<br/>在同一层级中，iid 具有唯一性，具体如下：<br/>在单个设备(Device)里，各服务(Service)的 IID（简称 SIID）唯一<br/>在一个服务(Service)的 properties 中，每个属性(Property)的 iid（简称 PIID）唯一<br/>在一个服务(Service)的 events 中，每个事件(Event)的 IID（简称 EIID）唯一<br/>在一个服务(Service)的 actions 中，每个方法(Action)的 IID（简称 AIID）唯一</li>
+                                    <li><b>iid</b>：实例 ID——Instance ID。用于区分不同实例，数据类型为整型(int)。部分接口也写做miid（MIoT Instance ID）<br/>在同一层级中，iid 具有唯一性，具体如下：<br/>在单个设备(Device)里，各服务(Service)的 IID（简称 SIID）唯一<br/>在一个服务(Service)的 properties 中，每个属性(Property)的 iid（简称 PIID）唯一<br/>在一个服务(Service)的 events 中，每个事件(Event)的 IID（简称 EIID）唯一<br/>在一个服务(Service)的 actions 中，每个方法(Action)的 IID（简称 AIID）唯一</li>
                                     <li><b>spec</b>：物联网协议——描述设备功能的协议规范，用于各种方式接入米家平台的设备</li>
                                     <li><b>service</b>：服务——指一组相互关联的功能集合，其内部涵盖了各种属性(Property)、事件(Event)以及方法(Action)<br/>在计算机程序的概念里，同类的属性和方法等通常会被归纳到类(class)中，而 Spec 协议中的服务就类似于类。例如：light 服务集合了开关操作、亮度调整、色温调节等相关功能。</li>
                                     <li><b>siid</b>：服务 ID——MIoT Spec 协议中用于标识某项服务的唯一标识</li>
@@ -67,7 +66,7 @@
                         </NCard>
                         <NCard size="small" title="百科链接" :bordered="true">
                             <div class="text-sm leading-7 text-gray-600 dark:text-gray-400 mb-3">
-                                将 MODEL 替换成产品的 model
+                                将 MODEL 替换成产品的 model。<br/>产品百科可请求 https://home.mi.com/newoperation/productBaike?model=MODEL 返回JSON内容中获取链接
                             </div>
                             <div class="text-sm leading-7 text-gray-600 dark:text-gray-400">
                                 <ul class="list-disc pl-6">
@@ -77,6 +76,7 @@
                                     <li><b>电子说明书</b>：https://home.mi.com/views/introduction.html?model=MODEL&amp;region=cn （将网址中的 region=cn 中的 cn 修改为 de 即可预览海外电子说明书）</li>
                                     <li><b>产品参数</b>：https://home.mi.com/webapp/content/baike/product/index.html?model=MODEL#/params</li>
                                     <li><b>常见问题</b>：https://home.mi.com/views/faqQuestion/index.html?model=MODEL</li>
+                                    <li><b>蓝牙绑定</b>：https://home.mi.com/views/bleMatch.html?model=MODEL&locale=zh_CN</li>
                                 </ul>
                             </div>
                         </NCard>
@@ -146,7 +146,7 @@
             </NTabPane>
 
             <!-- ================= 接口调试 ================= -->
-            <NTabPane name="send" :tab="t('packet.tabSend')" >
+            <NTabPane name="send" :tab="t('debug.tabSend')" >
                 <NScrollbar class="h-full">
                     <NSpin :show="sending">
                         <NCard size="small">
@@ -206,27 +206,27 @@
                                     </NSplit>
                                 </template>
                                 <template v-else>
-                                    <div class="mb-1 text-xs text-gray-400">{{ t('packet.dataLabel') }}</div>
+                                    <div class="mb-1 text-xs text-gray-400">{{ t('debug.dataLabel') }}</div>
                                     <NInput v-model:value="dataText" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }" placeholder='{"home_id": 0}' />
                                 </template>
                                 <div class="flex items-center gap-4">
                                     <NRadioGroup v-model:value="encMethod" size="small">
-                                        <NRadioButton value="aes">{{ t('packet.encAes') }}</NRadioButton>
-                                        <NRadioButton value="rc4">{{ t('packet.encRc4') }}</NRadioButton>
+                                        <NRadioButton value="aes">{{ t('debug.encAes') }}</NRadioButton>
+                                        <NRadioButton value="rc4">{{ t('debug.encRc4') }}</NRadioButton>
                                     </NRadioGroup>
-                                    <NButton type="primary" :loading="sending" @click="sendRequest" size="small">{{ t('packet.send') }}</NButton>
+                                    <NButton type="primary" :loading="sending" @click="sendRequest" size="small">{{ t('debug.send') }}</NButton>
                                 </div>
                             </div>
                         </NCard>
                         <NCard v-if="resultText" size="small" class="mt-3 max-h-80" contentScrollable segmented>
                             <template #header>
                                 <div class="flex items-center gap-2">
-                                    <NTag :type="ok ? 'success' : 'error'" size="small">{{ ok ? t('packet.ok') : t('packet.fail') }}</NTag>
-                                    <span class="text-xs text-gray-400">{{ elapsedMs != null ? t('packet.elapsed', { ms: elapsedMs }) : '' }}</span>
+                                    <NTag :type="ok ? 'success' : 'error'" size="small">{{ ok ? t('debug.ok') : t('debug.fail') }}</NTag>
+                                    <span class="text-xs text-gray-400">{{ elapsedMs != null ? t('debug.elapsed', { ms: elapsedMs }) : '' }}</span>
                                 </div>
                             </template>
                             <template #header-extra>
-                                <NButton :color="themeStore.currentColor" :class="{ 'pkt-copied': copied }" text @click="onCopyResult">{{ copied ? t('packet.copied') : t('packet.copyJson') }}</NButton>
+                                <NButton :color="themeStore.currentColor" :class="{ 'pkt-copied': copied }" text @click="onCopyResult">{{ copied ? t('common.copied') : t('debug.copyJson') }}</NButton>
                             </template>
                             <JsonViewer :raw="resultText" :expandDepth="2" :copyable="false" />
                         </NCard>
@@ -239,7 +239,7 @@
             </NTabPane>
 
             <!-- ================= API 文档 ================= -->
-            <NTabPane name="docs" :tab="t('packet.tabDocs')">
+            <NTabPane name="docs" :tab="t('debug.tabDocs')">
                 <div class="flex gap-4 h-full">
                     <!-- 左侧：模块 → 方法 -->
                     <div class="w-56 shrink-0 border-r border-gray-200 dark:border-gray-700 select-none">
@@ -300,7 +300,7 @@
             </NTabPane>
 
             <!-- ================= 抓包解密 ================= -->
-            <NTabPane name="decrypt" :tab="t('packet.tabDecrypt')">
+            <NTabPane name="packet" :tab="t('debug.tabPacket')">
                 <NScrollbar class="h-full">
                     <NCard size="small">
                         <div class="space-y-3">
@@ -308,22 +308,22 @@
                             <div class="text-sm text-gray-400">抓包教程：https://iot.mi.com/v2/new/doc/plugin/checklist/packet-capture</div>
                             <div class="flex items-end gap-2">
                                 <div class="flex-1">
-                                    <div class="mb-1 text-xs text-gray-400">{{ t('packet.ssecurityLabel') }}</div>
+                                    <div class="mb-1 text-xs text-gray-400">{{ t('debug.ssecurityLabel') }}</div>
                                     <NInput v-model:value="capturedSsecurity" placeholder="ssecurity（登录后自动填充）" />
                                 </div>
-                                <NButton secondary @click="fillSsecurity">{{ t('packet.fillSsecurity') }}</NButton>
-                                <NButton type="primary" :loading="decrypting" @click="decryptCaptured">{{ t('packet.decrypt') }}</NButton>
+                                <NButton secondary @click="fillSsecurity">{{ t('debug.fillSsecurity') }}</NButton>
+                                <NButton type="primary" :loading="decrypting" @click="decryptCaptured">{{ t('debug.decrypt') }}</NButton>
                             </div>
                             <div>
-                                <div class="mb-1 text-xs text-gray-400">{{ t('packet.requestLabel') }}</div>
-                                <NInput v-model:value="requestText" type="textarea" :autosize="{ minRows: 3, maxRows: 5 }" :placeholder="t('packet.requestPlaceholder')" />
+                                <div class="mb-1 text-xs text-gray-400">{{ t('debug.requestLabel') }}</div>
+                                <NInput v-model:value="requestText" type="textarea" :autosize="{ minRows: 3, maxRows: 5 }" :placeholder="t('debug.requestPlaceholder')" />
                             </div>
                             <div>
-                                <div class="mb-1 text-xs text-gray-400">{{ t('packet.responseLabel') }}</div>
-                                <NInput v-model:value="responseText" type="textarea" :autosize="{ minRows: 5, maxRows: 8 }" :placeholder="t('packet.responsePlaceholder')" />
+                                <div class="mb-1 text-xs text-gray-400">{{ t('debug.responseLabel') }}</div>
+                                <NInput v-model:value="responseText" type="textarea" :autosize="{ minRows: 5, maxRows: 8 }" :placeholder="t('debug.responsePlaceholder')" />
                             </div>
                             <div v-if="detectedEnc" class="text-xs text-gray-400">
-                                {{ t('packet.detectedEnc') }}：<NTag size="tiny" :type="detectedEnc === 'aes' ? 'info' : 'default'">
+                                {{ t('debug.detectedEnc') }}：<NTag size="tiny" :type="detectedEnc === 'aes' ? 'info' : 'default'">
                                     {{ detectedEnc.toUpperCase() }}</NTag>
                             </div>
                         </div>
@@ -331,7 +331,7 @@
 
                     <!-- 请求解密结果 -->
                     <NCard v-if="requestEntries.length" size="small" class="mt-3">
-                        <template #header>{{ t('packet.requestResult') }}</template>
+                        <template #header>{{ t('debug.requestResult') }}</template>
                         <div v-for="entry in requestEntries" :key="entry.key" class="mb-3 last:mb-0">
                             <JsonViewer :raw="entry.value" :expand-depth="2" v-if="entry.key == 'data'" />
                         </div>
@@ -339,7 +339,7 @@
 
                     <!-- 返回解密结果 -->
                     <NCard v-if="responseDataText" size="small" class="mt-3">
-                        <template #header>{{ t('packet.responseResult') }}</template>
+                        <template #header>{{ t('debug.responseResult') }}</template>
                         <JsonViewer :raw="responseDataText" :expand-depth="2" />
                     </NCard>
                     <NBackTop :bottom="50"/>
@@ -348,24 +348,25 @@
         </NTabs>
     </div>
 </template>
+
 <script setup lang="ts">
 import { ref, computed, h } from 'vue';
 import { NButton, NCard, NInput, NSelect, NRadioGroup, NRadioButton, NTabs, NTabPane, NSpin, NTag, NDataTable, NAlert, NText, NScrollbar, NSplit, type SelectRenderOption } from 'naive-ui';
 import JsonViewer from '../components/common/JsonViewer.vue';
-import { useI18n } from '../composables/useI18n';
+import { useI18n } from '../composables/useI18n.ts';
 import { useAuthStore } from '../stores/modules/auth.ts';
 import { useHomeStore } from '../stores/modules/home.ts';
 import { useThemeStore } from '../stores/modules/theme.ts';
 import { miotPost, getMiotClient, decryptMiotParams, parseMiotContent, signNonce, type DecryptContext, type MiotResult, type HttpResponse } from '@deusmi/miot';
 import { MIOT_DOCS, type MiotDocEntry, type MiotDocModule, type MiotDocTypeField, type MiotDocParam } from 'virtual:miot-docs';
-import { copyText } from '../utils/tools';
+import { copyText } from '../utils/tools.ts';
 
 const { t } = useI18n();
 const auth = useAuthStore();
 const homeStore = useHomeStore();
 const themeStore = useThemeStore();
 const msg = window.$message;
-const tab = ref('basic');
+const tab = ref('send');
 
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
 const API_MODULES = [
@@ -417,10 +418,10 @@ const docModules = computed<MiotDocModule[]>(() => {
     const ordered: MiotDocModule[] = [];
     for (const k of API_MODULES) {
         const m = MIOT_DOCS[k];
-        if (m) ordered.push(m); // 展示顺序由 API_MODULES 负责
+        if (m) ordered.push(m);
     }
     for (const m of Object.values(MIOT_DOCS)) {
-        if (!API_MODULES.includes(m.fileName)) ordered.push(m); // 未知模块沉底
+        if (!API_MODULES.includes(m.fileName)) ordered.push(m);
     }
     return ordered;
 });
@@ -446,36 +447,33 @@ function selectDocFn(mod: MiotDocModule, fn: MiotDocEntry) {
 
 /** 参数表列（接口调试 / 文档共用） */
 const paramColumns = [
-    { title: t('packet.paramName'), key: 'name', minWidth: 120 },
-    { title: t('packet.paramType'), key: 'type', minWidth: 120, render: (row: { type: string }) => h(NTag, { bordered: false }, { default: () => row.type || '-' }) },
+    { title: t('debug.paramName'), key: 'name', minWidth: 120 },
+    { title: t('debug.paramType'), key: 'type', minWidth: 120, render: (row: { type: string }) => h(NTag, { bordered: false }, { default: () => row.type || '-' }) },
     {
-        title: t('packet.paramRequired'),
+        title: t('debug.paramRequired'),
         key: 'required',
         minWidth: 60,
         render: (row: { required: boolean }) =>
-            h(NTag, { bordered: !row.required, type: row.required ? 'error' : 'default' }, { default: () => (row.required ? t('packet.yes') : t('packet.no')) }),
+            h(NTag, { bordered: !row.required, type: row.required ? 'error' : 'default' }, { default: () => (row.required ? t('debug.yes') : t('debug.no')) }),
     },
-    { title: t('packet.paramDefault'), key: 'default', minWidth: 80, render: (row: { default: string | null }) => row.default ?? '' },
-    { title: t('packet.paramDesc'), key: 'desc', minWidth: 240 },
+    { title: t('debug.paramDefault'), key: 'default', minWidth: 80, render: (row: { default: string | null }) => row.default ?? '' },
+    { title: t('debug.paramDesc'), key: 'desc', minWidth: 240 },
 ];
 const docParamColumns = paramColumns;
 
 /** 数据体字段表列（伪字段：字段名用 NTag 包装区分） */
 const typeFieldColumns = [
     {
-        title: t('packet.fieldName'),
+        title: t('debug.fieldName'),
         key: 'name',
         minWidth: 120,
-        render: (row: MiotDocTypeField) =>
-            row.pseudo
-                ? h(NTag, { size: 'small', bordered: false }, { default: () => row.name })
-                : (row.name || '-'),
+        render: (row: MiotDocTypeField) => row.pseudo ? h(NTag, { size: 'small', bordered: false }, { default: () => row.name }) : (row.name || '-'),
     },
-    { title: t('packet.fieldType'), key: 'type', minWidth: 120 },
-    { title: t('packet.fieldDesc'), key: 'desc', minWidth: 240 },
+    { title: t('debug.fieldType'), key: 'type', minWidth: 120 },
+    { title: t('debug.fieldDesc'), key: 'desc', minWidth: 240 },
 ];
 
-/** 为返回字段树生成唯一路径 key（防嵌套同名冲突） */
+/** 为返回字段树生成唯一路径 key */
 function buildFieldKeys(fields: MiotDocTypeField[], prefix = ''): (MiotDocTypeField & { key: string })[] {
     return fields.map((f) => {
         const key = prefix ? `${prefix}.${f.name}` : f.name;
@@ -483,13 +481,13 @@ function buildFieldKeys(fields: MiotDocTypeField[], prefix = ''): (MiotDocTypeFi
     });
 }
 
-/** 当前方法的返回字段树（带唯一 key） */
+/** 当前方法的返回字段树 */
 const activeFieldTree = computed(() => buildFieldKeys(activeFn.value?.returns.fields ?? []));
 
-/** 展开行 key（受控模式） */
+/** 展开行 key */
 const expandedRowKeys = ref<string[]>([]);
 
-/** 有嵌套子字段的行 → 点击展开下钻（唯一路径 key，防嵌套同名冲突） */
+/** 有嵌套子字段的行 → 点击展开下钻 */
 function typeRowProps(row: MiotDocTypeField & { key: string }) {
     if (!row.children?.length) return {};
     return {
@@ -504,7 +502,7 @@ function typeRowProps(row: MiotDocTypeField & { key: string }) {
     };
 }
 
-/** 展开区：渲染嵌套对象字段表（同样受控展开） */
+/** 展开区：渲染嵌套对象字段表 */
 function typeExpandedRowRender(row: MiotDocTypeField & { key: string; children: MiotDocTypeField[] }) {
     return () => h(NDataTable, {
         columns: typeFieldColumns,
@@ -524,7 +522,7 @@ const CUSTOM_GROUP = '__custom__';
 // 第一级：文件分组 + 自定义（title 为模块中文名，renderGroupLabel 下拉两行展示用）
 const groupOptions = computed(() => [
     ...docModules.value.map(m => ({ label: m.fileName, value: m.fileName, title: m.title })),
-    { label: t('packet.custom'), value: CUSTOM_GROUP, title: '' },
+    { label: t('debug.custom'), value: CUSTOM_GROUP, title: '' },
 ]);
 
 /** 第一级下拉两行展示（官方 render-option 写法）：上行文件名（key），下行模块中文名（无 title 不渲染第二行）；仅作用于下拉列表项，选中态仍走默认 label
@@ -615,7 +613,7 @@ function prefillDefaults() {
 /** 复制结果 JSON：成功后按钮显示“已复制”，3s 后复位 */
 function onCopyResult() {
     if (copied.value) return; // 复制成功展示中，忽略重复点击
-    copyText(resultText.value, t('packet.copied')).then((ok) => {
+    copyText(resultText.value, t('common.copied')).then((ok) => {
         if (!ok) return;
         copied.value = true;
         setTimeout(() => { copied.value = false; }, 3000);
@@ -653,8 +651,38 @@ function currentTexts(): string[] {
     return groups.length > 1 ? groupDataTexts.value : [dataText.value];
 }
 
+/** 必填参数校验：收集文档标记 required 但请求数据为空/未填的参数名（组标题.字段名）；非法 JSON 的组跳过，发送时统一报错 */
+function collectMissingRequired(entry: MiotDocEntry | null, texts: string[]): string[] {
+    if (!entry) return [];
+    const missing: string[] = [];
+    entry.param.forEach((group, i) => {
+        let obj: Record<string, unknown> = {};
+        try {
+            obj = JSON.parse(texts[i] ?? '{}') as Record<string, unknown>;
+        } catch {
+            return;
+        }
+        group.fields.forEach((f) => {
+            if (!f.required) return;
+            const v = obj[f.name];
+            // 空值判定：缺键 / null / 空串，以及空容器（[]、{} —— 无任何有效内容）
+            const isEmpty = v === undefined || v === null || v === ''
+                || (Array.isArray(v) && v.length === 0)
+                || (typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0);
+            if (isEmpty) missing.push(f.name);
+        });
+    });
+    return missing;
+}
+
 async function sendRequest() {
     if (!auth.isLoggedIn) { auth.requestLogin(); return; }
+    // 必填参数缺失：不发送，提示补全（params/options 组合并后仍按组对齐文本）
+    const missing = collectMissingRequired(selectedEndpoint.value, currentTexts());
+    if (missing.length) {
+        msg.warning(t('debug.paramRequiredMissing', { params: missing.join('、') }));
+        return;
+    }
     sending.value = true;
     resultText.value = '';
     ok.value = null;
@@ -754,7 +782,7 @@ async function decryptCaptured() {
         // 返回解密：密钥与请求同源（sn = signNonce(ssecurity, _nonce)）；仅填返回时无法派生密钥，提示用户
         if (hasResponse) {
             if (!hasRequest) {
-                msg.warning(t('packet.responseNeedRequest'));
+                msg.warning(t('debug.responseNeedRequest'));
                 decrypting.value = false;
                 return;
             }
@@ -764,7 +792,7 @@ async function decryptCaptured() {
             const content = await parseMiotContent<unknown>(responseText.value.trim(), ctx);
             responseDataText.value = typeof content === 'string' ? content : JSON.stringify(content);
         }
-        msg.success(t('packet.decryptOk'));
+        msg.success(t('debug.decryptOk'));
     } catch (e) {
         msg.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -784,7 +812,6 @@ if (docModules.value.length) {
 </script>
 
 <style>
-/* 复制成功态：颜色不变，纯 CSS 降透明度（同 JsonViewer .jv-button.copied 手法） */
 .pkt-copied {
     opacity: 0.4;
     cursor: default;
