@@ -14,6 +14,7 @@
                                 <ul class="list-disc pl-6">
                                     <li><b>model</b>：产品模型——包含 product_id、产品名称、厂商、能力模板（model 类别）归属<br/>平台按 model 匹配品类自动化测试用例与 UI 模板<br/>主要由“企业标识”、“产品类型”以及“产品型号”这三部分组成<br/>例如“xiaomi.lock.demo”所代表的含义是：企业标识为 xiaomi，产品类型是锁 (lock)，产品型号为 demo 的产品</li>
                                     <li><b>pid</b>：产品 ID——产品的唯一数字标识</li>
+                                    <li><b>pd_id</b>：云端产品 ID——云端商品编号（用于查产品详情/图标/大卡配置）</li>
                                     <li><b>did</b>：设备 ID——设备的唯一标识，用于精准识别某一具体设备</li>
                                     <li><b>iid</b>：实例 ID——Instance ID。用于区分不同实例，数据类型为整型(int)。部分接口也写做miid（MIoT Instance ID）<br/>在同一层级中，iid 具有唯一性，具体如下：<br/>在单个设备(Device)里，各服务(Service)的 IID（简称 SIID）唯一<br/>在一个服务(Service)的 properties 中，每个属性(Property)的 iid（简称 PIID）唯一<br/>在一个服务(Service)的 events 中，每个事件(Event)的 IID（简称 EIID）唯一<br/>在一个服务(Service)的 actions 中，每个方法(Action)的 IID（简称 AIID）唯一</li>
                                     <li><b>spec</b>：物联网协议——描述设备功能的协议规范，用于各种方式接入米家平台的设备</li>
@@ -152,7 +153,7 @@
                         <NCard size="small">
                             <div class="space-y-3">
                                 <div class="flex items-center gap-2">
-                                    <NSelect v-model:value="selectedGroup" :options="groupOptions" :render-option="renderGroupOption" style="width: 180px" @update:value="onGroupChange" />
+                                    <NSelect v-model:value="selectedGroup" :options="groupOptions" :render-option="renderGroupOption" style="width: 200px" @update:value="onGroupChange" />
                                     <NSelect v-if="!isCustom" v-model:value="selectedFn" v-model:show="selectedShow" :options="endpointOptions" filterable @update:value="onEndpointChange">
                                         <template v-if="selectedShow" #arrow>
                                             <span class="i-line-md:search-twotone"></span>
@@ -370,16 +371,20 @@ const tab = ref('send');
 
 /** 文档数据：两级（API_MODULES 排序，未知模块沉底） */
 const API_MODULES = [
-    'miotspec', 'device', 'homeroom', 'home', 'family', 'home', 'smh', 'scene',
+    'homeroom', 'home', 'room', 'miotspec', 'device', 'family', 'smh', 'scene',
     'auth', 'user', 'camera', 'share', 'product', 'group',
     'thirdcloud', 'notification', 'message', 'voicectrl', 'bluetoothmesh',
 ];
-/** 合并多组 JSON 文本为单个对象（后组同名覆盖前组；解析失败抛中文错误） */
+/** 合并多组 JSON 文本为单个对象/数组（后组同名覆盖前组；解析失败抛中文错误） */
 function mergeTexts(texts: string[]): unknown {
     const obj: Record<string, unknown> = {};
     for (const text of texts) {
         try {
-            Object.assign(obj, JSON.parse(text || '{}'));
+            const parsed = JSON.parse(text || '{}');
+            if (Array.isArray(parsed)) {
+                return parsed;
+            }
+            Object.assign(obj, parsed);
         } catch (e) {
             throw new Error('data 不是合法 JSON：' + (e as Error).message);
         }
@@ -457,7 +462,7 @@ const paramColumns = [
             h(NTag, { bordered: !row.required, type: row.required ? 'error' : 'default' }, { default: () => (row.required ? t('debug.yes') : t('debug.no')) }),
     },
     { title: t('debug.paramDefault'), key: 'default', minWidth: 80, render: (row: { default: string | null }) => row.default ?? '' },
-    { title: t('debug.paramDesc'), key: 'desc', minWidth: 240 },
+    { title: t('debug.paramDesc'), key: 'desc', minWidth: 240, render: (row: { desc: string }) => h('div', { style: 'white-space: pre-line; word-break: break-word' }, row.desc || '-') },
 ];
 const docParamColumns = paramColumns;
 
@@ -470,7 +475,7 @@ const typeFieldColumns = [
         render: (row: MiotDocTypeField) => row.pseudo ? h(NTag, { size: 'small', bordered: false }, { default: () => row.name }) : (row.name || '-'),
     },
     { title: t('debug.fieldType'), key: 'type', minWidth: 120 },
-    { title: t('debug.fieldDesc'), key: 'desc', minWidth: 240 },
+    { title: t('debug.fieldDesc'), key: 'desc', minWidth: 240, render: (row: MiotDocTypeField) => h('div', { style: 'white-space: pre-line; word-break: break-word' }, row.desc || '-') },
 ];
 
 /** 为返回字段树生成唯一路径 key */
@@ -590,24 +595,36 @@ function dynamicDefault(p: MiotDocParam): unknown {
     return undefined;
 }
 
-/** 选中接口 → 默认值预填进请求 JSON（动态默认值 > 注释静态默认值 > ''）
+/** 未解析到默认值时按类型兜底：boolean→true，number→0，object→{}，array→[]，其余（string 等）留 '' */
+function fallbackDefault(p: MiotDocParam): unknown {
+    const t = (p.type || '').trim();
+    if (t.includes('[]')) return [];
+    if (t === 'boolean') return true;
+    if (t === 'number' || t === 'int' || t === 'integer' || t === 'float' || t === 'double') return 0;
+    if (t === 'object') return {};
+    return '';
+}
+
+/** 选中接口 → 默认值预填进请求 JSON（动态默认值 > 注释静态默认值 > 类型兜底）
  *  多组：按组分栏（groupDataTexts，NSplit 各 pane 绑定）；单组/无组：dataText */
 function prefillDefaults() {
     const groups = selectedEndpoint.value?.param ?? [];
-    const fill = (fields: MiotDocParam[]): string => {
+    const fill = (g: { fields: MiotDocParam[]; type?: string }): string => {
         const obj: Record<string, unknown> = {};
-        for (const p of fields) {
+        for (const p of g.fields) {
             const dyn = dynamicDefault(p);
-            obj[p.name] = dyn !== undefined ? dyn : (p.default ? parseDefault(p.default) : '');
+            obj[p.name] = dyn !== undefined ? dyn : (p.default ? parseDefault(p.default) : fallbackDefault(p));
         }
-        return JSON.stringify(obj, null, 4);
+        const json = JSON.stringify(obj, null, 4);
+        // array 组：子参数描述的是数组元素结构，模板包一层 []
+        return g.type?.toLowerCase() === 'array' ? `[${json}]` : json;
     };
     if (groups.length > 1) {
-        groupDataTexts.value = groups.map((g) => fill(g.fields));
+        groupDataTexts.value = groups.map((g) => fill(g));
         return;
     }
     groupDataTexts.value = [];
-    dataText.value = fill(groups[0]?.fields ?? []);
+    dataText.value = fill(groups[0] ?? { fields: [] });
 }
 
 /** 复制结果 JSON：成功后按钮显示“已复制”，3s 后复位 */
@@ -656,16 +673,33 @@ function collectMissingRequired(entry: MiotDocEntry | null, texts: string[]): st
     if (!entry) return [];
     const missing: string[] = [];
     entry.param.forEach((group, i) => {
-        let obj: Record<string, unknown> = {};
+        let parsed: unknown;
         try {
-            obj = JSON.parse(texts[i] ?? '{}') as Record<string, unknown>;
+            parsed = JSON.parse(texts[i] ?? '{}');
         } catch {
             return;
         }
+        // array 组：遍历数组元素逐个校验必填字段
+        if (group.type?.toLowerCase() === 'array') {
+            if (!Array.isArray(parsed)) return;
+            parsed.forEach((_, idx) => {
+                const obj = (parsed[idx] ?? {}) as Record<string, unknown>;
+                group.fields.forEach((f) => {
+                    if (!f.required) return;
+                    const v = obj[f.name];
+                    const isEmpty = v === undefined || v === null || v === ''
+                        || (Array.isArray(v) && v.length === 0)
+                        || (typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0);
+                    if (isEmpty && !missing.includes(f.name)) missing.push(f.name);
+                });
+            });
+            return;
+        }
+        // object / 扁平组：直接校验
+        const obj = (parsed ?? {}) as Record<string, unknown>;
         group.fields.forEach((f) => {
             if (!f.required) return;
             const v = obj[f.name];
-            // 空值判定：缺键 / null / 空串，以及空容器（[]、{} —— 无任何有效内容）
             const isEmpty = v === undefined || v === null || v === ''
                 || (Array.isArray(v) && v.length === 0)
                 || (typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0);

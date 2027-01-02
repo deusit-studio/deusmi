@@ -139,6 +139,9 @@ declare global {
   export type { AuthState } from '../stores/modules/auth'
   import('../stores/modules/auth')
   // @ts-ignore
+  export type { DeviceState } from '../stores/modules/device'
+  import('../stores/modules/device')
+  // @ts-ignore
   export type { HomeState } from '../stores/modules/home'
   import('../stores/modules/home')
   // @ts-ignore
